@@ -124,7 +124,7 @@ Wdrożenie jest **jednomaszynowe**: Samba, agent, kolektor i dashboard działaj�
 | `server/scripts/gen-certs.sh` | lokalne CA i certyfikat serwera, keystore PKCS12 |
 | `server/deploy/honeypot-server.service` | wzorcowa jednostka systemd (instalator generuje własną) |
 | `dashboard/` | `index.html`, `app.js`, `style.css` (statyczne, serwowane przez kolektor) |
-| `scripts/` | instalatory usług, `setup-realism.sh`, `sync-events.sh` |
+| `scripts/` | `install-all.sh`, `doctor.sh`, instalatory usług, `setup-realism.sh`, `setup-mail-host.sh`, `sync-events.sh` |
 | `samba_structure/` | **obowiązująca** persona „Dział Finansów": `honeypot.conf.example`, `setup-honeypot.sh` |
 | `docs/` | dokumentacja (ten plik, instrukcja wdrożenia, opisy historyczne, PDF) |
 
@@ -1754,6 +1754,9 @@ Pakiet `pl.honeypot.server.alert`; włączane kluczem `alert.enabled=true` (rozd
   „NOWY INCYDENT", zalecenie, powód, zdarzenia z okresu zliczone po typie i serwisie z maks. 5 nazwami kont (np. `12× SMB · nieudane logowanie   konta: administrator`),
   liczniki łączne z `/api/attackers`. Bez haseł (`event.credential`) i bez surowej treści logów.
 - **SMTP.** `SmtpMailer` (Jakarta Mail, implementacja Eclipse Angus), limity czasu 10 s; STARTTLS i logowanie tylko gdy ustawione.
+- **Cisza agenta.** `AgentWatch` (własny wątek, sprawdzenie co 60 s) wysyła mail, gdy agent widziany żywy od startu serwera milczy dłużej niż
+  `alert.agent_silence_minutes` (domyślnie 5; `0` wyłącza), i drugi po jego powrocie. Jeden mail na przerwę; nieudana wysyłka jest ponawiana.
+  Agent martwy już przy starcie serwera nie alarmuje. Kolektor stoi na tej samej maszynie, więc zatrzymanie obu przez roota nie wyśle maila.
 - **Test.** `java -jar collector.jar --test-alert <plik.properties>` wysyła jeden mail „[honeypot] test alarmu" na podstawie samych kluczy `alert.*`
   (bez keystore); kod wyjścia 0 = wysłano.
 
@@ -2007,6 +2010,20 @@ Maszyna ma wyglądać na używaną, ale **bez fałszywych alarmów**:
 
 Ukrywa procesy innych użytkowników (`hidepid=2` na `/proc`, więc zwykły użytkownik nie zobaczy `sys-auditd` ani Javy kolektora).
 Nic więcej nie robi: nie rusza środowiska graficznego, swapu ani IPv6. MAC, DMI, rozmiary dysku i pamięci trzeba ustawić ręcznie w hiperwizorze.
+
+### 9.7 `install-all.sh`
+
+Jedna komenda: pakiety (tylko brakujące), jar i certyfikaty (tylko gdy brak), usługa serwera (`install-server-service.sh`, bierze `alert.*` z
+`server/alert.properties`), wabik (`setup-honeypot.sh`, tylko gdy `smb` nie jest jeszcze włączony; puste pola `honeypot.conf` uzupełnia pytaniami
+z terminala), agent (`install-agent-service.sh`) i `setup-realism.sh`. Idempotentny: aktualizacja nie rusza certyfikatów, ustawień `alert.*` ani
+istniejącego wabika. Opcje: `--samba`, `--no-samba`, `--no-realism`. Opis użycia: `WDROZENIE-OD-ZERA.md`, rozdz. 0a.
+
+### 9.8 `doctor.sh`
+
+Diagnostyka tylko do odczytu (nic nie zmienia, haseł nie czyta): usługi, odpowiedź kolektora, status i wersja agenta, ważność CA, dysk i rozmiar
+`events.jsonl`, alarmy i osiągalność SMTP, `auth_audit` w `log level` Samby (bez niego filtr agenta gubi nieudane logowania do Samby), `log-denied`
+zapory, `hidepid`, uprawnienia i sprzątanie po instalacji. Wynik `[ OK ]`/`[WARN]`/`[FAIL]` z podpowiedzią, kod wyjścia 1 przy FAIL.
+Ścieżki nadpisują zmienne `HP_ETC_SYSMON`, `HP_DATA_DIR`, `HP_CA_ANCHORS`, `HP_SMB_CONF`, `HP_AGENT_OVERRIDE`, `HP_URL`, `HP_AGENT_ID`. Test: `sh scripts/tests/doctor_test.sh`.
 
 ## Dodatek: powiązane dokumenty
 

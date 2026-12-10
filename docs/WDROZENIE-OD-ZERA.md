@@ -30,6 +30,83 @@ Ty (host) ──ssh -L──► dashboard https://127.0.0.1:<port>/
 Okruszek: hasło `backup_srv` leży w `Archiwum$/IT/kopia_zapasowa.sh`. Odczyt pliku (widoczny dzięki `full_audit`)
 i późniejsze udane logowanie na `backup_srv` dają w `GET /api/attackers` poziom `confirmed`, czyli pewny atak.
 
+## 0a. Szybka instalacja jedną komendą (`install-all.sh`)
+
+Rozdziały 4–8 poniżej to ta sama instalacja wykonana **ręcznie, krok po kroku**. `scripts/install-all.sh` robi ją jedną komendą
+i nadaje się zarówno do pierwszej instalacji, jak i do aktualizacji. Hiperwizor, maszyny i klucz SSH przygotuj według
+rozdziałów 1–3. Potem:
+
+**1. Skrzynka na alarmy [Host]** (pomiń, jeśli nie chcesz maili). Podaj adres Almy, bo domyślnie skrypt przyjmuje pocztę tylko od
+`192.168.56.6`, a Twoja Alma ma zwykle inny adres:
+
+```bash
+cd <katalog repozytorium na hoście> && sudo HP_IP=<IP_ALMY> ./scripts/setup-mail-host.sh
+```
+
+Potem Thunderbird według rozdziału 10a.1. Skrypt działa na Linux Mint i Ubuntu (`apt-get`).
+
+**2. Kod [Alma, konto tymczasowe]**
+
+```bash
+sudo dnf install -y git
+git clone -b <GAŁĄŹ> https://github.com/Kamellosko/honeypot-system.git ~/hp
+cd ~/hp
+```
+
+`<GAŁĄŹ>`: na dzień pisania `alerts-and-log-filter`; po scaleniu zmian do `v0.4.2` albo `main` użyj tej nazwy. Pozostałe pakiety
+(`gcc`, `maven`, Java 21, Samba itd.) instalator doinstaluje sam.
+
+**3. Konfiguracja przed uruchomieniem [Alma]**
+
+```bash
+cp samba_structure/honeypot.conf.example samba_structure/honeypot.conf
+nano samba_structure/honeypot.conf
+cp server/alert.properties.example server/alert.properties
+nano server/alert.properties
+```
+
+- W `honeypot.conf` ustaw **tylko** `HP_COMPANY` (nazwa firmy w banerze i MOTD) i `HP_LOGIN_HISTORY_IPS` (2–3 wymyślone adresy „stacji IT"
+  z sieci wabika, poza zakresem DHCP, np. `"192.168.56.20" "192.168.56.21" "192.168.56.35"`). Te dwa pola instalator **nie pyta**, a
+  przykładowe `10.0.0.x` nie pasują do Twojej sieci. Klucz SSH, hasło konta-przynęty i hasła kont Samby zostaw puste: instalator zapyta o nie
+  w terminalu (Enter = losowe hasło, wypisane na ekranie, **zapisz je na hoście**). Opis wszystkich pól: rozdział 6.1.
+- W `alert.properties` ustaw `alert.smtp.host` (adres hosta, u nas `192.168.56.1`) i `alert.to=<login-na-hoscie>@localhost`.
+  Bez tego pliku alarmy e-mail są **po cichu wyłączone**, a zostawione `<...>` z przykładu przerywa instalację z komunikatem.
+
+**4. Instalacja [Alma]**
+
+```bash
+sudo AGENT_ID=fs01 ./scripts/install-all.sh
+```
+
+Kolejno: pakiety (tylko brakujące), jar serwera i certyfikaty (tylko gdy brak), usługa serwera, wabik Samba/SSH (tylko gdy jeszcze nie
+skonfigurowany), agent, `hidepid=2`. Po drodze instalator zapyta o klucz SSH i hasła (punkt 3) i na końcu o hasło do `sudo` dla `svc-admin`.
+Przy pierwszym uruchomieniu potrzebuje internetu (adapter NAT w VirtualBoxie), a krok „SELinux dla udziałów" milczy 1–3 minuty (nie przerywaj).
+`AGENT_ID` pomiń, jeśli ma być nazwa hosta; przy ponownym uruchomieniu instalator zachowuje ID z obecnej instalacji. Opcje:
+
+| Opcja | Znaczenie |
+|---|---|
+| `--samba` | skonfiguruj wabika ponownie (domyślnie pomijany, gdy `smb` już działa) |
+| `--no-samba` | pomiń wabika nawet przy pierwszej instalacji |
+| `--no-realism` | pomiń `hidepid=2` (ukrycie procesów przed zwykłymi kontami) |
+
+**5. Sprawdzenie [Alma]**
+
+```bash
+curl --cacert ~/hp/server/certs/ca.crt https://127.0.0.1:8443/api/version
+sudo /usr/lib/jvm/java-21-openjdk/bin/java -jar /opt/sysmon/collector.jar --test-alert /etc/sysmon/collector.properties
+```
+
+Pierwsze pokazuje wersję serwera, drugie wysyła mail próbny (rozdział 10a.2). Po minucie, gdy agent już raportuje:
+
+```bash
+sudo HP_AGENT_ID=fs01 ./scripts/doctor.sh
+```
+
+Linie `[ OK ]` / `[WARN]` / `[FAIL]` z podpowiedziami opisuje rozdział 10b.
+
+**6. Dalej:** logowanie administratora (6.3), testy z maszyny testowej (rozdział 9), dashboard (rozdział 10), a na końcu sprzątanie (rozdział 11).
+**Aktualizacja:** `cd ~/hp && git pull && sudo ./scripts/install-all.sh` (nie rusza certyfikatów, ustawień `alert.*` ani istniejącego wabika).
+
 ## 1. Przygotowanie hiperwizora (VirtualBox)
 
 ### 1.1 Plan adresów
@@ -122,6 +199,8 @@ ssh user@<IP_ALMY>
 
 ## 4. Pakiety i kod **[Alma]**
 
+> Rozdziały 4–8 to instalacja ręczna. To samo robi jedną komendą `install-all.sh` (rozdział 0a).
+
 ```bash
 sudo dnf install -y epel-release dnf-plugins-core
 sudo dnf config-manager --set-enabled crb
@@ -134,7 +213,7 @@ java -version
 Ostatnia komenda ma pokazać Javę 21 (przy innej: `sudo alternatives --config java`, wybierz 21).
 
 ```bash
-git clone -b afteraudit5 https://github.com/Kamellosko/honeypot-system.git ~/hp
+git clone -b <GAŁĄŹ> https://github.com/Kamellosko/honeypot-system.git ~/hp   # <GAŁĄŹ>: patrz rozdział 0a
 cd ~/hp
 ```
 
@@ -325,10 +404,10 @@ z historii wczytanej przy starcie maili nie wysyłają. W treści nie ma haseł.
 Poczta trafia do lokalnej skrzynki na hoście, czytanej Thunderbirdem; nic nie wychodzi do internetu.
 
 ```bash
-cd ~/honeypot-system && sudo ./scripts/setup-mail-host.sh
+cd <katalog repozytorium na hoście> && sudo HP_IP=<IP_ALMY> ./scripts/setup-mail-host.sh
 ```
 
-Skrypt instaluje Postfix i Dovecot, przyjmuje pocztę tylko od wabika (`HP_IP`, domyślnie `192.168.56.6`) i z hosta,
+Skrypt instaluje Postfix i Dovecot, przyjmuje pocztę tylko od wabika (`HP_IP`, **domyślnie `192.168.56.6`, więc podaj adres swojej Almy**) i z hosta,
 udostępnia skrzynkę `~/Maildir` przez IMAP tylko na `127.0.0.1` i wysyła mail testowy (`OK: mail testowy jest w ...`).
 
 Thunderbird: nowe konto pocztowe, adres `<login>@localhost`, **Konfiguruj ręcznie**:
@@ -362,7 +441,7 @@ host nie słucha na `192.168.56.1:25` (sprawdź na hoście `ss -ltn | grep :25`)
 Po restarcie w `journalctl -u sysmon-collector` jest linia `alert: mail via 192.168.56.1:25 to 1 recipient(s)`.
 
 Opcjonalnie: `alert.smtp.starttls=true`, `alert.smtp.user=`, `alert.smtp.password=` (serwer wymagający logowania),
-`alert.max_per_hour=60`, kilku odbiorców w `alert.to` po przecinku.
+`alert.max_per_hour=60`, `alert.cooldown_minutes=10`, `alert.agent_silence_minutes=5` (0 wyłącza), kilku odbiorców w `alert.to` po przecinku.
 
 ### 10a.3 Sieć docelowa
 
@@ -451,6 +530,8 @@ Robisz to **na końcu**, gdy wszystko działa i masz zapisane hasła. Kolejnoś�
 
 ## 12. Aktualizacje po usunięciu repozytorium
 
+Gdy repozytorium jest jeszcze na maszynie: `cd ~/hp && git pull && sudo ./scripts/install-all.sh` (rozdział 0a). Poniżej wariant bez repozytorium na wabiku.
+
 Źródła trzymasz na hoście (repozytorium z GitHuba). Wgrywasz tylko to, co się zmieniło, przez `svc-admin`:
 
 | Co | Jak |
@@ -466,7 +547,7 @@ Kompilator na wabiku jest drobnym śladem; stąd zalecenie osobnej maszyny buduj
 
 | Objaw | Przyczyna i rozwiązanie |
 |---|---|
-| `No match for argument: samba-vfs-modules` | pakiet nie istnieje w Almie 9 (nazwa z Debiana); w skrypcie na gałęzi `afteraudit5` jest już usunięty, w starszych usuń go z linii `dnf install` |
+| `No match for argument: samba-vfs-modules` | pakiet nie istnieje w Almie 9 (nazwa z Debiana); w aktualnym skrypcie jest już usunięty, w starszych usuń go z linii `dnf install` |
 | `tree connect failed: NT_STATUS_UNSUCCESSFUL` przy każdym udziale | `full_audit` ma w `smb.conf` nazwy operacji nieznane w Samba 4.x (`opendir`, `mkdir`, `rmdir`, `rename`, `unlink`); poprawna lista jest w `setup-honeypot.sh`, w działającej konfiguracji: `sudo sed -i 's/^   full_audit:success = .*/   full_audit:success = connect disconnect fdopendir mkdirat unlinkat open openat read pread write pwrite renameat/' /etc/samba/smb.conf && sudo testparm -s >/dev/null && sudo systemctl restart smb nmb` |
 | `NT_STATUS_LOGON_FAILURE` na prawidłowym koncie | złe hasło: `sudo smbpasswd <konto>` ustawia nowe |
 | `Permission denied` przy `ssh backup_srv` | hasło konta różni się od `PASS=` w okruszku: `sudo passwd backup_srv` i wpisz **dokładnie** hasło z pliku |
@@ -479,7 +560,11 @@ Kompilator na wabiku jest drobnym śladem; stąd zalecenie osobnej maszyny buduj
 | `make: Brak dostępu` w `agent/build` | katalog zrobił root; instalator przejmuje go przez `chown`, ręcznie: `sudo chown -R $USER: agent/build` |
 | Dashboard pusty lub stare adresy | Ctrl+F5; API jest pod `/api/*` (bez `v1`); sprawdź `curl ... /api/stats` na Almie |
 | `ip a` pokazuje `10.0.2.15` | karta NAT; odłącz Adapter 1 w VirtualBoxie |
-| `last` pokazuje dziwne wpisy | skrypt na `afteraudit5` zasiewa poprawny `wtmp`; w starszych użyj poprawionej wersji |
+| `last` pokazuje dziwne wpisy | aktualny skrypt zasiewa poprawny `wtmp`; w starszych użyj poprawionej wersji |
+| Alarmy e-mail nie przychodzą | najpierw `sudo ./scripts/doctor.sh` (sprawdza `alert.enabled` i osiągalność SMTP). Najczęściej: brak `server/alert.properties` przy instalacji (alarmy są wtedy po cichu wyłączone), `setup-mail-host.sh` uruchomiony bez `HP_IP=<IP_ALMY>` (poczta od Almy jest odrzucana) albo zapora hosta blokuje port 25 |
+| `install-all.sh`: „Uzupełnij .../alert.properties" | w pliku zostały `<...>` z przykładu: wpisz prawdziwy adres odbiorcy |
+| `install-all.sh`: „Puste pola w honeypot.conf, a brak terminala" | uruchomiono bez terminala (np. przez pipe): uzupełnij klucz i hasła w `honeypot.conf` ręcznie albo uruchom z interaktywnej sesji SSH |
+| `doctor.sh`: agent „nieznany kolektorowi" | ID agenta różni się od nazwy hosta: `sudo HP_AGENT_ID=<id> ./scripts/doctor.sh` |
 | `dnf group remove "Server with GUI"` blokuje | grupa obejmuje `dnf`, `sudo`, `yum`; nie wymuszaj, użyj Minimal Install lub kroku 8 |
 
 ## 14. Czego ta instrukcja nie obejmuje i co niesprawdzone
@@ -489,6 +574,11 @@ Kompilator na wabiku jest drobnym śladem; stąd zalecenie osobnej maszyny buduj
 - **Nie sprawdzone:** zmiana MAC i DMI w VirtualBoxie, `sync-events.sh`, `wsdd` z EPEL (opcjonalne), gość w `Wspolny`
   z nowymi Windowsami (domyślnie blokują logowanie gościa), konfiguracja `PasswordAuthentication` pod wpływem
   innych reguł `sshd`.
+- **Nie uruchomione na prawdziwej Almie** (powstały i przeszły testy lokalne, ale pierwsze użycie jest próbą): `install-all.sh` w całości,
+  `doctor.sh`, wysyłka maili o incydencie z cooldownem, alarm o ciszy agenta (`alert.agent_silence_minutes`), filtr linii logu w agencie
+  (jeśli Samba nie loguje linii `Auth:`, nieudane logowania z duplikatów nie zostałyby zgłoszone; `doctor.sh` to sprawdza) oraz hook PAM
+  (domyślnie wyłączony).
+- Pełne `make check` agenta wymaga Almy (libcurl, libtdb); testy Javy (`mvn test`) przechodzą lokalnie.
 - Zakładamy jedną maszynę Alma 9.8 z VirtualBoxa. Na Almie 10 trzeba zbudować agenta z `FORTIFY_LEVEL=3` (patrz `agent/README.md`).
 - Moduł audytu Samby wymaga wersji, w której `full_audit` zna nazwy `fdopendir`, `mkdirat`, `unlinkat`, `renameat`
   (Samba 4.23 na Almie 9.8 to potwierdza). Dla innej wersji sprawdź `strings /usr/lib64/samba/vfs/full_audit.so`.

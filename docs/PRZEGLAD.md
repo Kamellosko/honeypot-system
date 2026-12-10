@@ -115,7 +115,7 @@ Serwer serwuje też sam dashboard z katalogu `dashboard/`.
 
 Gdy adres wejdzie na poziom `fast_enum` (skaner), `brute_force`, `bait` (próba na konto-przynętę albo odczyt okruszka) lub `confirmed`,
 serwer wysyła mail od razu; dalsze zdarzenia z tego adresu idą w jednym mailu po `alert.cooldown_minutes` (10 min), a wyższy poziom znów od razu.
-Mail pokazuje, co adres robił (zliczone po typie, z kontami) i czy to nowy incydent (po 30 minutach ciszy z danego adresu jego kolejny atak znów jest oznaczony jako nowy poziom). Pojedyncze nieudane logowania
+Osobny mail przychodzi, gdy agent milczy dłużej niż `alert.agent_silence_minutes` (5 min) i gdy wróci. Mail pokazuje, co adres robił (zliczone po typie, z kontami) i czy to nowy incydent (po 30 minutach ciszy z danego adresu jego kolejny atak znów jest oznaczony jako nowy poziom). Pojedyncze nieudane logowania
 nie trafiają do maili (to głównie szum z Windowsów). Najwyżej 60 maili na godzinę, bez haseł w treści. Domyślnie wyłączone; w laboratorium poczta trafia do lokalnej skrzynki na hoście (`scripts/setup-mail-host.sh`,
 `WDROZENIE-OD-ZERA.md` rozdz. 10a).
 
