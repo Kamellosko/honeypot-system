@@ -1,4 +1,4 @@
-# Alarmy e-mail (mail zbiorczy co minutę o SKANERACH, BRUTE FORCE, PRZYNĘTACH i POTWIERDZONYCH).
+# Alarmy e-mail o SKANERACH, BRUTE FORCE, PRZYNĘTACH i POTWIERDZONYCH: mail od razu przy nowym incydencie, potem aktualizacja po cooldownie.
 # Skopiuj do server/alert.properties i uzupełnij. Instalator serwera (install-server-service.sh, install-all.sh)
 # wpisze te linie do /etc/sysmon/collector.properties i zrestartuje usługę. server/alert.properties nie trafia do gita.
 #
@@ -16,5 +16,7 @@ alert.to=<login-na-hoscie>@localhost
 #alert.smtp.starttls=true
 #alert.smtp.user=
 #alert.smtp.password=
-# Najwyżej tyle maili na godzinę (60 = jeden zbiorczy co minutę):
+# Najwyżej tyle maili na godzinę (nadmiar czeka na następną godzinę):
 #alert.max_per_hour=60
+# Przerwa (minuty) między mailami o tym samym adresie IP; wyższy poziom zagrożenia wysyła mail od razu:
+#alert.cooldown_minutes=10

@@ -46,7 +46,7 @@ public final class Main {
                 new JsonlLog(cfg.dataDir().resolve("events.jsonl"), mapper, "event_id"),
                 cfg.confirmAccounts(), cfg.breadcrumbMarker());
         if (cfg.alert().enabled()) {
-            AlertService alerts = new AlertService(cfg.alert(), new SmtpMailer(cfg.alert()), Clock.systemUTC());
+            AlertService alerts = new AlertService(cfg.alert(), new SmtpMailer(cfg.alert()), Clock.systemDefaultZone());
             alerts.start();
             reports.setAlertSink(alerts);
             System.out.println("alert: mail via " + cfg.alert().host() + ":" + cfg.alert().port()

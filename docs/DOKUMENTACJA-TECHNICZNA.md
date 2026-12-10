@@ -634,7 +634,7 @@ static int write_blocks(FILE *out, int old_fd, int new_fd) {
 Logi są czytane przyrostowo przy każdej iteracji. Zasady:
 
 - przy pierwszym zobaczeniu pliku offset ustawiany jest na jego **koniec**, więc historia sprzed startu agenta jest pomijana,
-- **jedna linia logu to jeden raport** `log/append`; linia dłuższa niż 64 KiB jest dzielona (`long_record_segment`),
+- **istotna linia logu to jeden raport** `log/append` (`hp_log_relevant` w `event.c`): logowania i odmowy, sondy, audyt Samby, komendy z `auditd` (`audit(`), `sudo`/`su`, otwarcie sesji, `crontab[`. Reszta (cron co minutę, systemd...) i dwa duplikaty linii Samby (`check_ntlm_password`, `gensec_spnego_...`; zostaje kanoniczna `Auth:`) nie dają raportu, ale trafiają do lokalnego bufora dowodów; pominięcia nie są nigdzie liczone (widać je tylko w `--dev`). Linia dłuższa niż 64 KiB jest dzielona (`long_record_segment`) i wysyłana zawsze,
 - niedokończona linia jest buforowana i wysyłana po dojściu znaku nowej linii,
 - na plik przypada do 1 MiB odczytu na iterację,
 - rotacja (zmiana `st_dev`/`st_ino`) i obcięcie (`st_size < offset` albo zmiana odcisku początku pliku) dają raport `rotation` / `truncation` z błędem `possible_log_gap`;
@@ -1192,6 +1192,7 @@ Plik `.properties` jako pierwszy argument (domyślnie `config/server.properties`
 | `alert.from` | **wymagany przy `alert.enabled=true`** | nadawca |
 | `alert.to` | **wymagany przy `alert.enabled=true`** | odbiorcy po przecinku |
 | `alert.max_per_hour` | `60` | limit maili na godzinę |
+| `alert.cooldown_minutes` | `10` | przerwa między mailami o tym samym adresie (wyższy poziom ją omija) |
 
 `scripts/install-server-service.sh` przepisuje `collector.properties` przy każdej instalacji, ale zachowuje linie `alert.*`. Gdy istnieje `server/alert.properties` (poza gitem; wzór: `server/alert.properties.example`), instalator wpisuje je do `collector.properties`.
 `scripts/install-all.sh` robi całą instalację jedną komendą (pakiety, jar, certyfikaty, serwer, wabik, agent); powtórzone uruchomienie aktualizuje bez ruszania certyfikatów, `alert.*` i wabika.
@@ -1739,17 +1740,17 @@ i spada do `suspicious`/`contact`, mimo że `auth_failures` (licznik łączny) p
 
 Pakiet `pl.honeypot.server.alert`; włączane kluczem `alert.enabled=true` (rozdz. 6.1). Konfiguracja krok po kroku: `docs/WDROZENIE-OD-ZERA.md`, rozdz. 10a.
 
-- **Kiedy.** Mail zbiorczy co `3600 / alert.max_per_hour` sekund (domyślnie co 60 s), tylko jeśli w tym czasie coś się wydarzyło.
+- **Kiedy.** Mail od razu, gdy adres wejdzie na nowy poziom alertowy; dalsze zdarzenia tego adresu czekają `alert.cooldown_minutes` (domyślnie 10) i idą razem; wyższy poziom omija cooldown. Zegar co `3600 / alert.max_per_hour` s (domyślnie 60 s) wysyła zaległe wpisy, których cooldown minął. Limit `alert.max_per_hour` liczy maile w ostatniej godzinie; nadmiar czeka w buforze.
   `ReportStore` po każdym przyjętym raporcie liczy poziom adresów, których raport dotyczył, i dla każdego adresu na poziomie z `ALERT_LEVELS`
   (`fast_enum`, `brute_force`, `bait`, `confirmed`) woła `AlertSink.activity(AlertNotice)`. Adresy `suspicious` i `contact` nie trafiają do maili.
-  `AlertNotice.newLevel` oznacza pierwsze wejście adresu na dany poziom (w mailu: „NOWY POZIOM"). Atak trwający dalej trafia do kolejnych maili.
+  `AlertNotice.newLevel` oznacza pierwsze wejście adresu na dany poziom (w mailu: „NOWY INCYDENT"). Atak trwający dalej trafia do kolejnych maili.
 - **Start.** Raporty wczytywane z `events.jsonl` nie trafiają do maili; ustawiają tylko poziom „widziany", więc po restarcie trwający atak
-  nie jest drugi raz oznaczany jako „NOWY POZIOM".
+  nie jest drugi raz oznaczany jako „NOWY INCYDENT".
 - **Wysyłka.** `AlertService`: bufor per IP (maks. 1000 adresów, nadmiar liczony jako „pominięto N") i zegar w wątku `alert-mailer`;
   `activity` tylko dopisuje do bufora w pamięci. Błąd SMTP: wpis `alert: mail not sent ...` w logu usługi, a zawartość bufora idzie
   w następnym mailu (z czasem od początku niewysłanego okresu).
-- **Treść.** Temat `[honeypot <agent_id>] <N> atakujących, <M> zdarzeń (<od>–<do>)`; dla każdego adresu (najgroźniejsze pierwsze): poziom,
-  „NOWY POZIOM", powód, zdarzenia z okresu zliczone po typie i serwisie z maks. 5 nazwami kont (np. `12× SMB · nieudane logowanie   konta: administrator`),
+- **Treść.** Temat `[Honeypot <agent_id>] <POZIOM> – <adres>` (przy wielu: `<N> adresy, m.in. <adres>`; bez nowego incydentu z prefiksem `Aktualizacja:`); dla każdego adresu (najgroźniejsze pierwsze): poziom,
+  „NOWY INCYDENT", zalecenie, powód, zdarzenia z okresu zliczone po typie i serwisie z maks. 5 nazwami kont (np. `12× SMB · nieudane logowanie   konta: administrator`),
   liczniki łączne z `/api/attackers`. Bez haseł (`event.credential`) i bez surowej treści logów.
 - **SMTP.** `SmtpMailer` (Jakarta Mail, implementacja Eclipse Angus), limity czasu 10 s; STARTTLS i logowanie tylko gdy ustawione.
 - **Test.** `java -jar collector.jar --test-alert <plik.properties>` wysyła jeden mail „[honeypot] test alarmu" na podstawie samych kluczy `alert.*`

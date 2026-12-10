@@ -204,7 +204,7 @@ class ReportStoreAlertTest {
         }
         assertEquals(1, notices.size());
         assertEquals("brute_force", notices.get(0).attacker().threat());
-        assertTrue(notices.get(0).newLevel());   // back after a break: "NOWY POZIOM" again
+        assertTrue(notices.get(0).newLevel());   // back after a break: "NOWY INCYDENT" again
     }
 
     @Test

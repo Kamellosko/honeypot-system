@@ -78,7 +78,7 @@ public final class ReportStore {
         long invalidUsers;        // logins to accounts that do not exist (auth.invalid_user)
         boolean decoyAttempt;     // tried to log in to a decoy account (confirmAccounts), even with a wrong password
         String alertedLevel;      // highest alert level seen so far (live or replayed); cleared after REARM_AFTER of silence,
-                                  // so an attacker returning after a break is marked "NOWY POZIOM" again
+                                  // so an attacker returning after a break is marked "NOWY INCYDENT" again
         Instant lastBruteForce;   // last time the failure window reached FAIL_THRESHOLD (stays after the window empties)
     }
 
