@@ -27,6 +27,7 @@ class AlertConfigTest {
         assertFalse(c.starttls());
         assertEquals(60, c.maxPerHour());
         assertEquals(10, c.cooldownMinutes());
+        assertEquals(5, c.agentSilenceMinutes());
     }
 
     @Test

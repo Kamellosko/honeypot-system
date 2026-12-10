@@ -10,6 +10,7 @@ System niczego nie blokuje, tylko zbiera dowody.
 |---|---|
 | [`docs/DOKUMENTACJA-TECHNICZNA.md`](docs/DOKUMENTACJA-TECHNICZNA.md) | **pełna dokumentacja techniczna** (architektura, agent, protokół, serwer, dashboard, wabik, bezpieczeństwo, testy, limity) z fragmentami kodu |
 | [`docs/WDROZENIE-OD-ZERA.md`](docs/WDROZENIE-OD-ZERA.md) | **pełna instrukcja wdrożenia na nowej maszynie** (wariant „Dział Finansów": klucz SSH, serwer, persona, agent, testy, sprzątanie, usunięcie konta tymczasowego) |
+| [`docs/ROADMAPA.md`](docs/ROADMAPA.md) | co zrobione, w toku i potencjalnie do zrobienia |
 | [`docs/PRZEGLAD.md`](docs/PRZEGLAD.md) | jak to działa, w skrócie |
 | [`agent/`](agent/README.md) | agent w C (źródła, testy, usługa systemd) |
 | [`server/`](server/README.md) | serwer w Javie, API ([`server/docs/api.md`](server/docs/api.md)), wykrywanie atakujących ([`attacker-detection.md`](server/docs/attacker-detection.md)), certyfikaty |

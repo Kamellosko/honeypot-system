@@ -14,6 +14,7 @@ import org.eclipse.jetty.server.HttpConnectionFactory;
 import org.eclipse.jetty.server.ServerConnector;
 import org.eclipse.jetty.server.SslConnectionFactory;
 import org.eclipse.jetty.util.ssl.SslContextFactory;
+import pl.honeypot.server.alert.AgentWatch;
 import pl.honeypot.server.alert.AlertConfig;
 import pl.honeypot.server.alert.AlertService;
 import pl.honeypot.server.alert.SmtpMailer;
@@ -46,9 +47,14 @@ public final class Main {
                 new JsonlLog(cfg.dataDir().resolve("events.jsonl"), mapper, "event_id"),
                 cfg.confirmAccounts(), cfg.breadcrumbMarker());
         if (cfg.alert().enabled()) {
-            AlertService alerts = new AlertService(cfg.alert(), new SmtpMailer(cfg.alert()), Clock.systemDefaultZone());
+            SmtpMailer mailer = new SmtpMailer(cfg.alert());
+            AlertService alerts = new AlertService(cfg.alert(), mailer, Clock.systemDefaultZone());
             alerts.start();
             reports.setAlertSink(alerts);
+            if (cfg.alert().agentSilenceMinutes() > 0) {
+                new AgentWatch(reports::agents, mailer, Clock.systemDefaultZone(),
+                        java.time.Duration.ofMinutes(cfg.alert().agentSilenceMinutes())).start();
+            }
             System.out.println("alert: mail via " + cfg.alert().host() + ":" + cfg.alert().port()
                     + " to " + cfg.alert().to().size() + " recipient(s)");
         }

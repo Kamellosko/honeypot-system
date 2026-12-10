@@ -20,3 +20,5 @@ alert.to=<login-na-hoscie>@localhost
 #alert.max_per_hour=60
 # Przerwa (minuty) między mailami o tym samym adresie IP; wyższy poziom zagrożenia wysyła mail od razu:
 #alert.cooldown_minutes=10
+# Mail, gdy agent milczy dłużej niż tyle minut (i drugi, gdy wróci); 0 wyłącza:
+#alert.agent_silence_minutes=5

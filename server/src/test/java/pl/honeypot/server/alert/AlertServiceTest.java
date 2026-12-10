@@ -45,7 +45,7 @@ class AlertServiceTest {
     private final MovableClock clock = new MovableClock();
 
     private static AlertConfig cfg(int maxPerHour) {
-        return new AlertConfig(true, "h", 25, false, "", "", "honeypot@x.local", List.of("a@x.pl"), maxPerHour, 10);
+        return new AlertConfig(true, "h", 25, false, "", "", "honeypot@x.local", List.of("a@x.pl"), maxPerHour, 10, 5);
     }
 
     private static AlertNotice notice(String ip, String threat, boolean newLevel, String type, String service, String user) {

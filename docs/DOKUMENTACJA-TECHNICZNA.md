@@ -1193,6 +1193,7 @@ Plik `.properties` jako pierwszy argument (domyślnie `config/server.properties`
 | `alert.to` | **wymagany przy `alert.enabled=true`** | odbiorcy po przecinku |
 | `alert.max_per_hour` | `60` | limit maili na godzinę |
 | `alert.cooldown_minutes` | `10` | przerwa między mailami o tym samym adresie (wyższy poziom ją omija) |
+| `alert.agent_silence_minutes` | `5` | mail, gdy agent milczy dłużej (i drugi po powrocie); `0` wyłącza. Obserwowani są tylko agenci widziani żywi od startu serwera |
 
 `scripts/install-server-service.sh` przepisuje `collector.properties` przy każdej instalacji, ale zachowuje linie `alert.*`. Gdy istnieje `server/alert.properties` (poza gitem; wzór: `server/alert.properties.example`), instalator wpisuje je do `collector.properties`.
 `scripts/install-all.sh` robi całą instalację jedną komendą (pakiety, jar, certyfikaty, serwer, wabik, agent); powtórzone uruchomienie aktualizuje bez ruszania certyfikatów, `alert.*` i wabika.
