@@ -18,18 +18,13 @@ Plik zastępuje usunięte w 0.4.2 plany i specyfikacje (`docs/superpowers/`), kt
 | Grupowanie identycznych nieudanych logowań w dashboardzie, `last_brute_force` | 0.4.1 |
 | `setup-realism.sh` ogranicza się do `hidepid=2`, wywoływany z `install-all.sh` | 0.4.2+ |
 
-## W toku w tej gałęzi
-
-| Co | Opis |
-|---|---|
-| Egress | `scripts/setup-egress.sh`: blokada połączeń wychodzących z wabika (firewalld, polityka `hp-egress`) |
-
 ## Potencjalnie do zrobienia
 
 Nic z tego nie jest zaplanowane. Rozważyć, gdy wabik ma pracować długo w prawdziwej sieci.
 
 | Co | Po co | Uwagi |
 |---|---|---|
+| **Egress**: blokada nowych połączeń wychodzących z wabika (firewalld) | ktoś z shellem na `backup_srv` nie zeskanuje z wabika innych maszyn, nie pobierze narzędzi i nie zaatakuje dalej. Wykrywania nie zwiększa, tylko ogranicza szkody | w laboratorium Alma i tak nie ma internetu (NAT odłączony), więc ma sens dopiero w prawdziwej sieci. Wersja robocza (skrypt, polityka `hp-egress`) była zrobiona i wycofana, **nie testowana na Almie**: niepewne były reguły rich firewalld (priorytet `32767`, limit logu) i to, czy odpowiedzi na ruch przychodzący przechodzą przed polityką. Pułapka: zablokowane połączenia wychodzące wpadają do logu jako linie zapory z pustym `IN=`, a agent (`scan.c`) uznałby je za skan z adresu samego wabika, więc `scan.c` trzeba wtedy poprawić. Wraca też pytanie, co przepuścić (DHCP, kolektor, SMTP alertów, rozgłaszanie NetBIOS/WSD/mDNS) |
 | **Rotacja `events.jsonl`** | plik tylko rośnie, przy floodzie może zapełnić dysk wabika, a wtedy padają agent i kolektor | po rotacji trzeba przy starcie wczytać też ostatnie archiwum, bo tabela atakujących odtwarza się z pliku. Przed decyzją sprawdź rozmiar: `ls -lh /var/lib/sysmon/events.jsonl` |
 | Komendy atakującego jako zdarzenia | `auditd` zapisuje każde `execve` konta-przynęty (klucz `hp_cmd`), agent je przepuszcza, ale nikt ich nie parsuje | w mailu nie pokazywać argumentów (mogą zawierać hasła) |
 | Więcej przynęt | serwer zna jeden znacznik pliku-przynęty | lista znaczników, fałszywe dane dostępu do `db-fin01` |

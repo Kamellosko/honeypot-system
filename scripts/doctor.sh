@@ -149,16 +149,12 @@ check_samba() {
 fwcmd() { have firewall-cmd || return 2; firewall-cmd "$@" 2>/dev/null; }
 check_firewall() {
   have firewall-cmd || { warn "zapora: brak firewall-cmd" "pominięto"; return; }
-  local ld pol
+  local ld
   if ld=$(fwcmd --get-log-denied); then
     if [ "$ld" = all ]; then ok "zapora: log-denied=all"
     else fail "zapora: log-denied=$ld (skany nie będą wykrywane)" "sudo firewall-cmd --set-log-denied=all"; fi
   elif [ "$ROOT" = 0 ]; then need_root "zapora log-denied"
   else fail "zapora: firewall-cmd nie odpowiada" "sudo systemctl start firewalld"; fi
-  if pol=$(fwcmd --get-policies); then
-    if printf '%s\n' $pol | grep -qx hp-egress; then ok "zapora: polityka egress hp-egress"
-    else warn "zapora: brak polityki egress hp-egress (opcjonalne)" "sudo ./scripts/setup-egress.sh"; fi
-  elif [ "$ROOT" = 0 ]; then need_root "zapora polityki"; fi
 }
 
 check_hidepid() {

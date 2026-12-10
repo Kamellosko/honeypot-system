@@ -25,7 +25,7 @@ esac
 STUB
 cat > "$TMP/bin/firewall-cmd" <<'STUB'
 #!/bin/sh
-case "$1" in --get-log-denied) echo off ;; --get-policies) echo "allow-host-ipv6 hp-egress" ;; esac
+case "$1" in --get-log-denied) echo off ;; esac
 STUB
 printf '#!/bin/sh\necho rw,nosuid,nodev,noexec,relatime,hidepid=invisible\n' > "$TMP/bin/findmnt"
 printf '#!/bin/sh\nprintf "[global]\\n\\tlog level = 1 auth:3 auth_audit:3\\n"\n' > "$TMP/bin/testparm"
@@ -57,7 +57,6 @@ has '[WARN] certyfikat CA wygasa za'
 has '[FAIL] alarmy: SMTP 127.0.0.1:1 nieosiągalny'
 has '[ OK ] Samba: log level zawiera auth_audit'
 has '[FAIL] zapora: log-denied=off'
-has '[ OK ] zapora: polityka egress hp-egress'
 has '[ OK ] /proc: hidepid=2'
 has "[FAIL] $TMP/etc/collector.properties czytelny dla wszystkich (644)"
 printf '%s\n' "$out" | grep -q 'SekretneHaslo123' && fail "hasło SMTP w wyjściu"

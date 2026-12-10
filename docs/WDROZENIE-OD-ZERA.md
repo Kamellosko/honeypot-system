@@ -383,7 +383,7 @@ sudo HP_AGENT_ID=fs01 ./scripts/doctor.sh
 Skrypt tylko czyta stan systemu: niczego nie zmienia, nie restartuje usług i nie zapisuje plików. Sprawdza usługi (`sysmon-collector`,
 `sys-auditd`, `smb`, `nmb`, `sshd`, `firewalld`, `auditd`), odpowiedź kolektora przez HTTPS, status agenta, zgodność wersji agenta
 i serwera, ważność certyfikatu CA, miejsce na dysku i rozmiar `events.jsonl`, alarmy e-mail i osiągalność serwera SMTP, `auth_audit`
-w `log level` Samby, logowanie odrzuconych pakietów przez zaporę, politykę egress `hp-egress`, `hidepid` na `/proc`, uprawnienia
+w `log level` Samby, logowanie odrzuconych pakietów przez zaporę, `hidepid` na `/proc`, uprawnienia
 `collector.properties` oraz sprzątanie po instalacji (konto `user`, plik `samba_structure/honeypot.conf`). Haseł nie czyta.
 
 Każda linia zaczyna się od `[ OK ]`, `[WARN]` albo `[FAIL]`, a pod WARN i FAIL jest jednoliniowa podpowiedź po `->`.
