@@ -2004,9 +2004,8 @@ Maszyna ma wyglądać na używaną, ale **bez fałszywych alarmów**:
 
 ### 9.6 `setup-realism.sh`
 
-Usuwa oznaki wabika widoczne dla kogoś, kto wpisze `ps`, `free`, `ip a`: wyłącza środowisko graficzne (`multi-user.target`), ukrywa procesy innych użytkowników
-(`hidepid=2` na `/proc`, więc zwykły użytkownik nie zobaczy `sys-auditd` ani Javy kolektora), obniża `vm.swappiness`, wyłącza adresowanie IPv6 zdradzające MAC karty
-(`stable-privacy`). MAC, DMI, rozmiary dysku i pamięci trzeba ustawić ręcznie w hiperwizorze.
+Ukrywa procesy innych użytkowników (`hidepid=2` na `/proc`, więc zwykły użytkownik nie zobaczy `sys-auditd` ani Javy kolektora).
+Nic więcej nie robi: nie rusza środowiska graficznego, swapu ani IPv6. MAC, DMI, rozmiary dysku i pamięci trzeba ustawić ręcznie w hiperwizorze.
 
 ## Dodatek: powiązane dokumenty
 

@@ -255,14 +255,9 @@ właściciela: `sudo bash -c 'export SUDO_USER=<wlasciciel>; cd <katalog repo> &
 cd ~/hp && sudo ./scripts/setup-realism.sh
 ```
 
-Wyłącza środowisko graficzne (jeśli jest), ukrywa procesy innych użytkowników (`hidepid=2`), zmniejsza swappiness,
-czyści swap i ukrywa MAC w adresie IPv6. Potem:
-
-```bash
-sudo reboot
-```
-
-Po restarcie sprawdź jako zwykły użytkownik, że `ps -e | wc -l` daje kilka procesów, a jako administrator:
+Ukrywa procesy innych użytkowników (`hidepid=2` na `/proc`): zwykłe konto nie zobaczy w `ps` agenta ani Javy kolektora.
+Działa od razu. Opcjonalnie zrób `sudo reboot`, żeby sprawdzić, że ustawienie przetrwało (wpis w `/etc/fstab`).
+Sprawdź jako zwykły użytkownik, że `ps -e | wc -l` daje kilka procesów, a jako administrator:
 
 ```bash
 systemctl is-active smb nmb sys-auditd sysmon-collector
