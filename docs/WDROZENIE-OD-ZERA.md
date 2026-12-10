@@ -255,6 +255,8 @@ właściciela: `sudo bash -c 'export SUDO_USER=<wlasciciel>; cd <katalog repo> &
 cd ~/hp && sudo ./scripts/setup-realism.sh
 ```
 
+(`install-all.sh` robi to sam jako ostatni krok; pomiń go opcją `--no-realism`.)
+
 Ukrywa procesy innych użytkowników (`hidepid=2` na `/proc`): zwykłe konto nie zobaczy w `ps` agenta ani Javy kolektora.
 Działa od razu. Opcjonalnie zrób `sudo reboot`, żeby sprawdzić, że ustawienie przetrwało (wpis w `/etc/fstab`).
 Sprawdź jako zwykły użytkownik, że `ps -e | wc -l` daje kilka procesów, a jako administrator:
