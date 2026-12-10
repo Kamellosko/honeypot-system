@@ -372,6 +372,26 @@ odczyta każdy, kto zdobędzie roota na wabiku). Przy samym Microsoft 365 admini
 wabika albo stawia się przekaźnik jak w 10a.1. W zaporze sieci wabika zezwól na dokładnie jedno połączenie:
 wabik → serwer pocztowy, port 25 lub 587.
 
+## 10b. Diagnostyka **[Alma]**
+
+Po instalacji albo gdy coś przestało działać, uruchom z katalogu repozytorium (agent potrzebuje około minuty, żeby zacząć raportować):
+
+```bash
+sudo HP_AGENT_ID=fs01 ./scripts/doctor.sh
+```
+
+Skrypt tylko czyta stan systemu: niczego nie zmienia, nie restartuje usług i nie zapisuje plików. Sprawdza usługi (`sysmon-collector`,
+`sys-auditd`, `smb`, `nmb`, `sshd`, `firewalld`, `auditd`), odpowiedź kolektora przez HTTPS, status agenta, zgodność wersji agenta
+i serwera, ważność certyfikatu CA, miejsce na dysku i rozmiar `events.jsonl`, alarmy e-mail i osiągalność serwera SMTP, `auth_audit`
+w `log level` Samby, logowanie odrzuconych pakietów przez zaporę, politykę egress `hp-egress`, `hidepid` na `/proc`, uprawnienia
+`collector.properties` oraz sprzątanie po instalacji (konto `user`, plik `samba_structure/honeypot.conf`). Haseł nie czyta.
+
+Każda linia zaczyna się od `[ OK ]`, `[WARN]` albo `[FAIL]`, a pod WARN i FAIL jest jednoliniowa podpowiedź po `->`.
+`[FAIL]` oznacza, że honeypot nie wykrywa lub nie zgłasza ataków. `[WARN]` to rzecz opcjonalna, ostrzeżenie albo sprawdzenie
+pominięte (brak programu lub uprawnień; bez `sudo` część sprawdzeń da WARN „uruchom przez sudo"). Na końcu jest podsumowanie
+`OK=… WARN=… FAIL=…`, a kod wyjścia to 0 bez FAIL i 1 z FAIL. `HP_AGENT_ID` podaj, gdy ID agenta różni się od nazwy hosta.
+Test skryptu: `sh scripts/tests/doctor_test.sh`.
+
 ## 11. Utwardzenie końcowe i sprzątanie
 
 Robisz to **na końcu**, gdy wszystko działa i masz zapisane hasła. Kolejność ma znaczenie.

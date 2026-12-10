@@ -166,3 +166,4 @@ journalctl -u sysmon-collector -n 50 --no-pager | grep 'alert:' | tail -n1 || ec
 echo
 echo "Gotowe: agent '$AGENT_ID'. Po ok. minucie powinien być online:"
 echo "  curl -s --cacert $REPO/server/certs/ca.crt https://127.0.0.1:8443/api/agents"
+echo "Pełna diagnostyka (po minucie, gdy agent już raportuje):  sudo HP_AGENT_ID=$AGENT_ID $REPO/scripts/doctor.sh"

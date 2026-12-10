@@ -12,6 +12,7 @@ Plik zastępuje usunięte w 0.4.2 plany i specyfikacje (`docs/superpowers/`), kt
 | Alarmy e-mail: od razu przy nowym incydencie, cooldown per adres, ponowne uzbrojenie po 30 min ciszy | etap 3 |
 | Alarm o ciszy agenta (`alert.agent_silence_minutes`) | 0.4.2+ |
 | Instalacja jedną komendą (`scripts/install-all.sh`) | etap 4 |
+| `scripts/doctor.sh`: diagnostyka tylko do odczytu (usługi, kolektor, agent, certyfikat, poczta, Samba, zapora) | 0.4.2+ |
 | Poprawka `src_ip` dla SSH (nazwa użytkownika nie podmienia adresu klienta) | 0.4.1 |
 | Filtr linii logu w agencie (szum i duplikaty Samby nie dają raportów) | 0.4.2+ |
 | Grupowanie identycznych nieudanych logowań w dashboardzie, `last_brute_force` | 0.4.1 |
@@ -22,7 +23,6 @@ Plik zastępuje usunięte w 0.4.2 plany i specyfikacje (`docs/superpowers/`), kt
 | Co | Opis |
 |---|---|
 | Egress | `scripts/setup-egress.sh`: blokada połączeń wychodzących z wabika (firewalld, polityka `hp-egress`) |
-| `doctor.sh` | skrypt diagnostyczny tylko do odczytu: usługi, kolektor, agent, certyfikat, poczta, Samba, zapora |
 
 ## Potencjalnie do zrobienia
 
