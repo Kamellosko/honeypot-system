@@ -86,11 +86,11 @@ int main(void) {
   assert(count_type(&e, NULL) == 0);
   finish(&e);
 
-  /* podrobione linie (znacznik sshd[1]:) sa zwyklymi wpisami loga, nie skanem */
+  /* podrobione linie (znacznik sshd[1]:) nie sa skanem; jako szum logu nie sa tez osobnymi raportami */
   setup(&e, "messages");
   append_fw(&e, "sshd[1]:", 100, 12);
   assert(hp_monitor_poll(&e.monitor, 0) == 0);
-  assert(count_type(&e, "net.scan") == 0 && count_type(&e, NULL) == 12);
+  assert(count_type(&e, "net.scan") == 0 && count_type(&e, NULL) == 0);
   finish(&e);
 
   /* UDP/ICMP z logu zapory: zero raportow (nie zalewamy serwera szumem broadcastow) */
@@ -105,11 +105,11 @@ int main(void) {
   assert(count_type(&e, NULL) == 0);
   finish(&e);
 
-  /* tylko log o nazwie "messages" zasila tracker */
+  /* tylko log o nazwie "messages" zasila tracker (w innym logu to szum, bez raportu i bez skanu) */
   setup(&e, "other.log");
   append_fw(&e, "kernel:", 100, 3);
   assert(hp_monitor_poll(&e.monitor, 0) == 0);
-  assert(count_type(&e, NULL) == 3 && count_type(&e, "net.scan") == 0);
+  assert(count_type(&e, NULL) == 0 && count_type(&e, "net.scan") == 0);
   finish(&e);
 
   /* nieudany zapis raportu net.scan jest ponawiany, nic sie nie gubi, bez duplikatu */

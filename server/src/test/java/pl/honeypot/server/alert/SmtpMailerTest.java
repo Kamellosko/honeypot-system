@@ -82,7 +82,7 @@ class SmtpMailerTest {
     }
 
     private static AlertConfig cfg(int port, List<String> to) {
-        return new AlertConfig(true, "127.0.0.1", port, false, "", "", "honeypot@x.local", to, 60);
+        return new AlertConfig(true, "127.0.0.1", port, false, "", "", "honeypot@x.local", to, 60, 10, 5);
     }
 
     @Test
