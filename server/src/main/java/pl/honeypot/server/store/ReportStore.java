@@ -8,6 +8,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -37,7 +38,7 @@ public final class ReportStore {
     private static final Duration ENUM_WINDOW = Duration.ofSeconds(60);
     private static final int PORT_SCAN_THRESHOLD = 3;       // distinct local ports from one IP = scan
 
-    public record InsertResult(long eventId, boolean duplicate, boolean rejected) {
+    public record InsertResult(long eventId, boolean duplicate, boolean rejected, boolean ignored) {
     }
 
     // Caps on client-chosen keys, so a stream of made-up values can't grow memory forever.
@@ -188,11 +189,18 @@ public final class ReportStore {
         String reportId = text(report, "report_id");
         synchronized (lock) {
             if (reportId != null && seen.contains(reportId)) {
-                return new InsertResult(-1, true, false);
+                return new InsertResult(-1, true, false, false);
             }
             String agentId = text(report, "agent_id");
             if (agentId != null && !agents.containsKey(agentId) && agents.size() >= MAX_AGENTS) {
-                return new InsertResult(-1, false, true);
+                return new InsertResult(-1, false, true, false);
+            }
+            // Heartbeats are noise: keep the agent online, never write them or remember their id.
+            if (isHeartbeat(report)) {
+                JsonNode analysis = report.get("analysis");
+                touchAgent(agentId, Instant.now(), text(report, "source"), text(report, "operation"),
+                        analysis != null ? text(analysis, "classification") : null);
+                return new InsertResult(-1, false, false, true);
             }
             // Write first: if the append fails nothing is remembered, so the
             // agent's retry is stored instead of being answered as a duplicate.
@@ -201,8 +209,86 @@ public final class ReportStore {
                 seen.add(reportId);
             }
             index(stamped, true);   // liveness uses the server's received_at, not the agent's
-            return new InsertResult(stamped.get("event_id").asLong(), false, false);
+            return new InsertResult(stamped.get("event_id").asLong(), false, false, false);
         }
+    }
+
+    // Daily cleanup: drops heartbeats, connections from loopback and connections of addresses that never went beyond
+    // "contact" and have been silent longer than contactAge. Everything else stays. Rewrites the log, then rebuilds the
+    // in-memory state from it; agents keep their liveness. A failed rewrite throws and leaves everything as it was.
+    // shortcut: the lock is held for the whole rewrite and rebuild (seconds per GB) and stats()/agents() read without
+    // the lock, so they may show partial numbers meanwhile; upgrade: rewrite outside the lock, swap at the end.
+    public JsonlLog.Rewritten cleanup(Duration contactAge) {
+        synchronized (lock) {
+            Instant now = Instant.now();
+            Set<String> stale = new HashSet<>();
+            for (AttackerState s : attackers.values()) {
+                if ("contact".equals(threatOf(s, now)) && s.lastSeen != null && s.lastSeen.isBefore(now.minus(contactAge))) {
+                    stale.add(s.ip);
+                }
+            }
+            JsonlLog.Rewritten r = log.rewrite(n -> keep(n, stale));
+            if (r.removed() == 0) {
+                return r;
+            }
+            Map<String, AgentState> before = new HashMap<>(agents);
+            resetCounters();
+            agents.clear();
+            rebuild();
+            before.forEach((id, old) -> {
+                AgentState cur = agents.get(id);
+                if (cur == null) {
+                    agents.put(id, old);
+                    return;
+                }
+                if (old.firstSeen != null && (cur.firstSeen == null || old.firstSeen.isBefore(cur.firstSeen))) {
+                    cur.firstSeen = old.firstSeen;
+                }
+                if (old.lastSeen != null && (cur.lastSeen == null || old.lastSeen.isAfter(cur.lastSeen))) {
+                    cur.lastSeen = old.lastSeen;
+                    cur.lastSource = old.lastSource;
+                    cur.lastOperation = old.lastOperation;
+                    cur.lastClassification = old.lastClassification;
+                }
+                cur.totalReports = Math.max(cur.totalReports, old.totalReports);
+            });
+            return r;
+        }
+    }
+
+    private void resetCounters() {
+        seen.clear();
+        bySource.clear();
+        byClassification.clear();
+        byOperation.clear();
+        byEventType.clear();
+        byEventKind.clear();
+        attackers.clear();
+        touched.clear();
+        totalEvents = 0;
+        unknownEventTypes = 0;
+    }
+
+    private static boolean keep(JsonNode n, Set<String> stale) {
+        if (isHeartbeat(n)) {
+            return false;
+        }
+        String ip = connectionIp(n);
+        return ip == null || !(isLoopback(ip) || stale.contains(ip));
+    }
+
+    // Remote address of a connection record (agent's connection block, or a net.connection event), else null.
+    private static String connectionIp(JsonNode n) {
+        JsonNode peer = n.path("connection").path("peer");
+        if (peer.isObject()) {
+            return text(peer, "ip");
+        }
+        JsonNode event = n.get("event");
+        if (event != null && "net.connection".equals(text(event, "type"))) {
+            JsonNode src = event.get("src");
+            return src != null ? text(src, "ip") : null;
+        }
+        return null;
     }
 
     // Sends escalations to sink from now on; null stops them. Reports already stored are never re-sent.
@@ -315,6 +401,14 @@ public final class ReportStore {
         if (agentId == null) {
             return;
         }
+        touchAgent(agentId, at, text(n, "source"), operation, classification);
+    }
+
+    // Liveness and running total of one agent. Caller holds lock.
+    private void touchAgent(String agentId, Instant at, String source, String operation, String classification) {
+        if (agentId == null) {
+            return;
+        }
         AgentState a = agents.computeIfAbsent(agentId, k -> {
             AgentState s = new AgentState();
             s.agentId = k;
@@ -326,11 +420,17 @@ public final class ReportStore {
         }
         if (a.lastSeen == null || !at.isBefore(a.lastSeen)) {
             a.lastSeen = at;
-            a.lastSource = text(n, "source");
+            a.lastSource = source;
             a.lastOperation = operation;
             a.lastClassification = classification;
         }
         a.totalReports++;
+    }
+
+    // system.heartbeat, or for a v1 report without an event block, operation "heartbeat".
+    static boolean isHeartbeat(JsonNode report) {
+        JsonNode event = report.get("event");
+        return event != null ? "system.heartbeat".equals(text(event, "type")) : "heartbeat".equals(text(report, "operation"));
     }
 
     // IP of network_context.endpoints[0], or null.
@@ -555,7 +655,8 @@ public final class ReportStore {
         }
     }
 
-    private static boolean isLoopback(String ip) {
+    // 127.x and ::1; null counts as loopback too, so a missing address is never tracked as an attacker.
+    public static boolean isLoopback(String ip) {
         return ip == null || ip.equals("::1") || ip.startsWith("127.");
     }
 

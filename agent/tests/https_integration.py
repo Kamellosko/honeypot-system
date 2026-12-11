@@ -44,7 +44,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers["Content-Length"]))
         self.server.requests.append((self.path, self.headers.get("Content-Type"), body))
-        self.send_response(self.server.status)
+        status = self.server.status
+        # a list answers request by request (the last item repeats)
+        if isinstance(status, list):
+            status = status.pop(0) if len(status) > 1 else status[0]
+        self.send_response(status)
+        self.send_header("Content-Length", "0")   # without it curl reads to EOF, and OpenSSL 3 reports a TLS error
         self.end_headers()
 
     def log_message(self, *_args):
@@ -82,8 +87,9 @@ def call(helper, command, state, *args, ca=None):
     return result.stdout.strip()
 
 
-def send(helper, state, receiver, ca):
-    return int(call(helper, "send", state, "127.0.0.1", receiver.server_port, ca=ca))
+def send(helper, state, receiver, ca, rounds=1):
+    extra = [rounds] if rounds > 1 else []
+    return int(call(helper, "send", state, "127.0.0.1", receiver.server_port, *extra, ca=ca))
 
 
 def pending(helper, state):
@@ -172,7 +178,33 @@ def main(helper):
                 assert receiver.requests == [], label
             finally:
                 receiver.close()
-        print("PASS local HTTPS integration: trusted IP, HTTP retry, untrusted CA, wrong IP SAN")
+        # A report the server refuses for good (4xx) is parked, and exactly one observation_gap tells the operator.
+        reject_state = directory / "reject-state"
+        call(helper, "queue", reject_state)
+        receiver = Receiver(valid_cert, valid_key, [400, 204])
+        try:
+            send(helper, reject_state, receiver, ca_cert)
+            send(helper, reject_state, receiver, ca_cert)   # the gap may be picked up in the first or the second round
+            reports = [json.loads(body) for _, _, body in receiver.requests]
+            assert [r["operation"] for r in reports] == ["fixture_event", "observation_gap"], reports
+            assert reports[1]["error"] == "report_rejected", reports[1]
+            assert reports[1]["source"] == "monitor", reports[1]
+            assert pending(helper, reject_state) == 0
+        finally:
+            receiver.close()
+        # Everything refused, several rounds in one process: the gap is refused too, but no gap about that gap follows.
+        # (The guard lives in the process, so a restart may report once more: bounded, one per restart.)
+        flood_state = directory / "flood-state"
+        call(helper, "queue", flood_state)
+        receiver = Receiver(valid_cert, valid_key, 400)
+        try:
+            send(helper, flood_state, receiver, ca_cert, rounds=4)
+            ops = [json.loads(body)["operation"] for _, _, body in receiver.requests]
+            assert ops == ["fixture_event", "observation_gap"], ops
+            assert pending(helper, flood_state) == 0
+        finally:
+            receiver.close()
+        print("PASS local HTTPS integration: trusted IP, HTTP retry, untrusted CA, wrong IP SAN, rejected report")
 
 
 if __name__ == "__main__":

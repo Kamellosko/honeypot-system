@@ -17,14 +17,14 @@ public record AlertConfig(boolean enabled, String host, int port, boolean startt
         List<String> to = Arrays.stream(p.getProperty("alert.to", "").split(","))
                 .map(String::trim).filter(s -> !s.isEmpty()).toList();
         AlertConfig c = new AlertConfig(enabled, host,
-                Integer.parseInt(p.getProperty("alert.smtp.port", "25").trim()),
+                wholeNumber(p, "alert.smtp.port", "25"),
                 Boolean.parseBoolean(p.getProperty("alert.smtp.starttls", "false").trim()),
                 p.getProperty("alert.smtp.user", "").trim(),
                 p.getProperty("alert.smtp.password", ""),
                 from, to,
-                Integer.parseInt(p.getProperty("alert.max_per_hour", "60").trim()),
-                Integer.parseInt(p.getProperty("alert.cooldown_minutes", "10").trim()),
-                Integer.parseInt(p.getProperty("alert.agent_silence_minutes", "5").trim()));
+                wholeNumber(p, "alert.max_per_hour", "60"),
+                wholeNumber(p, "alert.cooldown_minutes", "10"),
+                wholeNumber(p, "alert.agent_silence_minutes", "5"));
         if (enabled) {
             require(!host.isEmpty(), "alert.smtp.host");
             require(!from.isEmpty(), "alert.from");
@@ -32,8 +32,17 @@ public record AlertConfig(boolean enabled, String host, int port, boolean startt
             require(c.maxPerHour() > 0, "alert.max_per_hour");
             require(c.cooldownMinutes() >= 0, "alert.cooldown_minutes");
             require(c.agentSilenceMinutes() >= 0, "alert.agent_silence_minutes");
+            require(c.user().isEmpty() || c.starttls(), "alert.smtp.starttls (a login would send the password in the clear)");
         }
         return c;
+    }
+
+    private static int wholeNumber(Properties p, String key, String fallback) {
+        try {
+            return Integer.parseInt(p.getProperty(key, fallback).trim());
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(key + " must be a whole number");
+        }
     }
 
     private static void require(boolean ok, String key) {

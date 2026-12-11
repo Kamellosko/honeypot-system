@@ -76,7 +76,8 @@ Nie widać skanów SYN ani bardzo krótkich połączeń.
 - Wątek wysyłający robi `POST https://127.0.0.1:8443/events`. Weryfikacja TLS jest zawsze włączona.
 - Reakcja na odpowiedź serwera:
   - **2xx**: raport jest kasowany z kolejki.
-  - **4xx** (poza 408 i 429): raport dostaje nazwę `.rejected` i nie jest ponawiany.
+  - **4xx** (poza 408 i 429): raport dostaje nazwę `.rejected` i nie jest ponawiany. Agent zgłasza to jednym raportem `observation_gap` z błędem
+    `report_rejected` (widać go na dashboardzie), dopóki serwer nie przyjmie kolejnego raportu.
   - **5xx lub błąd sieci**: raport zostaje i jest ponawiany po ~5 s.
 - Kolejka mieści 10 000 raportów.
 - Gdy agent czegoś nie widzi (przepełnienie inotify, błąd, zniknięty udział), sam zgłasza `observation_gap`.
@@ -97,6 +98,13 @@ Tylko HTTPS, nasłuch na `127.0.0.1:8443`. Agentów nie trzeba rejestrować — 
    Powtórka daje `200 duplicate`, nowy raport daje `201`.
 4. Dopisuje linię JSON do `events.jsonl` z dodanymi `event_id` i `received_at`, robi `force` na dysk
    i dopiero wtedy odpowiada 2xx. Dzięki temu agent kasuje raport z kolejki dopiero po trwałym zapisie.
+   Wyjątek: heartbeat (`system.heartbeat`) nie jest zapisywany. Serwer tylko odnotowuje w pamięci, że agent żyje, i
+   odpowiada `200 ignored`.
+5. **Sprzątanie** raz na dobę (pierwszy raz 10 min po starcie): serwer przepisuje `events.jsonl` atomowo i usuwa
+   pozostałe heartbeaty, połączenia z loopbacka oraz połączenia adresów, które nie zrobiły nic poza połączeniem
+   (poziom `contact`) i milczą dłużej niż `cleanup.contact_days` (domyślnie 7). Wszystko od adresów `suspicious`
+   w górę oraz luki obserwacji (`observation_gap`, `source_unavailable`) zostaje. Rozmiar pliku pilnuje dodatkowo
+   `logrotate` (`/etc/logrotate.d/sysmon`: 200 MB, 14 archiwów).
 
 Reszta raportu (diffy, logi, połączenia) jest zapisywana bez interpretacji.
 
@@ -142,3 +150,6 @@ Kto to zrobił, z samego raportu nie wynika. Trzeba to dopasować po czasie do r
 ## Znane luki
 
 - Odczyt lub pobranie pliku ma problemy.
+- API serwera nie ma uwierzytelniania; chroni je tylko nasłuch na `127.0.0.1`. Świadome ryzyko: atakujący, który zaloguje się
+  na honeypota, widzi `127.0.0.1:8443`, więc może przez `GET /api/events` czytać zebrane dowody (mimo że plik `events.jsonl`
+  ma uprawnienia tylko dla `sysmon`) oraz wysyłać fałszywe raporty przez `POST /events`.

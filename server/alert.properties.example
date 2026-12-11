@@ -13,6 +13,7 @@ alert.from=honeypot@fs-finanse.local
 alert.to=<login-na-hoscie>@localhost
 
 # Opcjonalnie (serwer wymagający szyfrowania i logowania; hasło odczyta każdy z rootem na wabiku):
+# Logowanie (user) wymaga starttls=true: bez niego serwer odmówi startu zamiast wysyłać hasło jawnym tekstem.
 #alert.smtp.starttls=true
 #alert.smtp.user=
 #alert.smtp.password=
