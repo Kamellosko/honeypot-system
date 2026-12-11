@@ -231,7 +231,8 @@ echo ">> [4b] hook PAM: haslo z nieudanych prob SSH -> syslog (agent: auth.attem
 HP_PAM_SRC="$HERE/../scripts/hp-pam-log"
 if [ -f "$HP_PAM_SRC" ]; then
   install -d -m 0755 /usr/local/libexec
-  install -m 0755 -o root -g root "$HP_PAM_SRC" /usr/local/libexec/hp-pam-log
+  # 0700: hook uruchamia root (pam_exec z sshd), a zwykle konto ma go nie czytac ani nie uruchamiac.
+  install -m 0700 -o root -g root "$HP_PAM_SRC" /usr/local/libexec/hp-pam-log
   command -v restorecon >/dev/null 2>&1 && restorecon /usr/local/libexec/hp-pam-log || true
 else
   echo "   (brak $HP_PAM_SRC — pomijam hook PAM)"

@@ -150,6 +150,6 @@ Kto to zrobił, z samego raportu nie wynika. Trzeba to dopasować po czasie do r
 ## Znane luki
 
 - Odczyt lub pobranie pliku ma problemy.
-- API serwera nie ma uwierzytelniania; chroni je tylko nasłuch na `127.0.0.1`. Świadome ryzyko: atakujący, który zaloguje się
-  na honeypota, widzi `127.0.0.1:8443`, więc może przez `GET /api/events` czytać zebrane dowody (mimo że plik `events.jsonl`
-  ma uprawnienia tylko dla `sysmon`) oraz wysyłać fałszywe raporty przez `POST /events`.
+- API serwera nie ma uwierzytelniania; chroni je nasłuch na `127.0.0.1` i reguła `nft` (`install-loopback-guard.sh`), która wpuszcza
+  na port tylko `root`, `sysmon` i admina. Zostaje ryzyko: atakujący z rootem usunie regułę i przez `GET /api/events` odczyta
+  dowody oraz wyśle fałszywe raporty przez `POST /events`, a sam nasłuch widać w `ss -tln`.

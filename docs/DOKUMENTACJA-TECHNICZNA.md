@@ -2014,6 +2014,14 @@ Maszyna ma wyglądać na używaną, ale **bez fałszywych alarmów**:
 Ukrywa procesy innych użytkowników (`hidepid=2` na `/proc`, więc zwykły użytkownik nie zobaczy `sys-auditd` ani Javy kolektora).
 Nic więcej nie robi: nie rusza środowiska graficznego, swapu ani IPv6. MAC, DMI, rozmiary dysku i pamięci trzeba ustawić ręcznie w hiperwizorze.
 
+### 9.6a `install-loopback-guard.sh`
+
+Reguła `nft` w osobnej tabeli `inet sysmon_guard` (hook `output`): połączenia na `lo` z portem kolektora od uid spoza listy
+`root`, `sysmon`, `HP_ADMIN_USER` dostają `reject with tcp reset`, czyli to samo, co zamknięty port. Ładuje ją `sysmon-guard.service`
+przy starcie (przed kolektorem i agentem). Agent działa jako root, a tunel SSH administratora łączy się z jego uid, więc nic w
+agencie ani serwerze się nie zmienia. Ochrona nie dotyczy atakującego z rootem (ten usunie regułę) ani samego widoku portu w `ss -tln`.
+Test: `scripts/tests/loopback_guard_test.sh` (tekst reguły oraz działanie w `unshare -Urn`; bez `unshare` test działania jest pomijany).
+
 ### 9.7 `install-all.sh`
 
 Jedna komenda: pakiety (tylko brakujące), jar i certyfikaty (tylko gdy brak), usługa serwera (`install-server-service.sh`, bierze `alert.*` z

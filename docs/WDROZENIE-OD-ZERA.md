@@ -344,7 +344,16 @@ Sprawdź jako zwykły użytkownik, że `ps -e | wc -l` daje kilka procesów, a j
 systemctl is-active smb nmb sys-auditd sysmon-collector
 ```
 
-Cztery razy `active`. Gdyby po restarcie nie dało się zalogować (rzadko, `hidepid` z `logind`), z konsoli VirtualBoxa usuń
+Cztery razy `active`.
+
+`install-all.sh` instaluje też strażnika portu kolektora (`scripts/install-loopback-guard.sh`, usługa `sysmon-guard`):
+reguła `nft` sprawia, że `127.0.0.1:8443` odpowiada tylko dla `root` (agent), `sysmon` i `svc-admin` (tunel SSH do dashboardu).
+Zalogowany atakujący (`backup_srv`) dostaje `connection refused`, jak przy zamkniętym porcie, więc nie zobaczy w `curl` dashboardu
+ani własnego adresu z etykietą `confirmed`. Samo istnienie nasłuchu widać w `ss -tln`, bez nazwy procesu. Cofnięcie:
+`sudo scripts/install-loopback-guard.sh --remove`. Sprawdzenie: jako `backup_srv` `curl -sk https://127.0.0.1:8443/api/version`
+ma dać `Connection refused`, a jako administrator przez tunel dashboard działa.
+
+Gdyby po restarcie nie dało się zalogować (rzadko, `hidepid` z `logind`), z konsoli VirtualBoxa usuń
 z `/etc/fstab` linię zaczynającą się od `proc /proc` i wykonaj `mount -o remount,hidepid=0 /proc`.
 
 ## 9. Testy z maszyny testowej **[Test]**
@@ -571,7 +580,7 @@ Kompilator na wabiku jest drobnym śladem; stąd zalecenie osobnej maszyny buduj
 
 - Całość nie była dotąd przejechana jednym ciągiem na zupełnie nowej maszynie: powstała ze składania kroków wykonywanych
   po kolei na jednej maszynie testowej. Pierwsze wdrożenie od zera potraktuj jako próbę i miej snapshoty.
-- **Nie sprawdzone:** zmiana MAC i DMI w VirtualBoxie, `sync-events.sh`, `wsdd` z EPEL (opcjonalne), gość w `Wspolny`
+- **Nie sprawdzone:** zmiana MAC i DMI w VirtualBoxie, `sync-events.sh` przez prawdziwe SSH (logika kopiowania, w tym obcięcie pliku przez rotację i sprzątanie, jest sprawdzona testem lokalnym `scripts/tests/sync_events_test.sh`, a klucz, `rrsync` i sieć nie), `wsdd` z EPEL (opcjonalne), gość w `Wspolny`
   z nowymi Windowsami (domyślnie blokują logowanie gościa), konfiguracja `PasswordAuthentication` pod wpływem
   innych reguł `sshd`.
 - **Nie uruchomione na prawdziwej Almie** (powstały i przeszły testy lokalne, ale pierwsze użycie jest próbą): `install-all.sh` w całości,
