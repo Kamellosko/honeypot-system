@@ -53,7 +53,7 @@ git clone -b <GAŁĄŹ> https://github.com/Kamellosko/honeypot-system.git ~/hp
 cd ~/hp
 ```
 
-`<GAŁĄŹ>`: na dzień pisania `merge-main-v043` (oparta o `v0.4.3` i `main`); po scaleniu zmian do `main` użyj tej nazwy. Pozostałe pakiety
+`<GAŁĄŹ>`: na dzień pisania `merge-v044` (oparta o `v0.4.4`); po scaleniu zmian do `main` użyj tej nazwy. Pozostałe pakiety
 (`gcc`, `maven`, Java 21, Samba itd.) instalator doinstaluje sam.
 
 **3. Konfiguracja przed uruchomieniem [Alma]**
