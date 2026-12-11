@@ -2016,7 +2016,7 @@ Nic więcej nie robi: nie rusza środowiska graficznego, swapu ani IPv6. MAC, DM
 Jedna komenda: pakiety (tylko brakujące), jar i certyfikaty (tylko gdy brak), usługa serwera (`install-server-service.sh`, bierze `alert.*` z
 `server/alert.properties`), wabik (`setup-honeypot.sh`, tylko gdy `smb` nie jest jeszcze włączony; puste pola `honeypot.conf` uzupełnia pytaniami
 z terminala), agent (`install-agent-service.sh`) i `setup-realism.sh`. Idempotentny: aktualizacja nie rusza certyfikatów, ustawień `alert.*` ani
-istniejącego wabika. Opcje: `--samba`, `--no-samba`, `--no-realism`, `--lifesim` (opt-in: `setup-lifesim.sh`, rozdz. 9.9). Opis użycia: `WDROZENIE-OD-ZERA.md`, rozdz. 0a.
+istniejącego wabika. Opcje: `--samba`, `--no-samba`, `--no-realism`. Opis użycia: `WDROZENIE-OD-ZERA.md`, rozdz. 0a.
 
 ### 9.8 `doctor.sh`
 
@@ -2024,18 +2024,6 @@ Diagnostyka tylko do odczytu (nic nie zmienia, haseł nie czyta): usługi, odpow
 `events.jsonl`, alarmy i osiągalność SMTP, `auth_audit` w `log level` Samby (bez niego filtr agenta gubi nieudane logowania do Samby), `log-denied`
 zapory, `hidepid`, uprawnienia i sprzątanie po instalacji. Wynik `[ OK ]`/`[WARN]`/`[FAIL]` z podpowiedzią, kod wyjścia 1 przy FAIL.
 Ścieżki nadpisują zmienne `HP_ETC_SYSMON`, `HP_DATA_DIR`, `HP_CA_ANCHORS`, `HP_SMB_CONF`, `HP_AGENT_OVERRIDE`, `HP_URL`, `HP_AGENT_ID`. Test: `sh scripts/tests/doctor_test.sh`.
-
-### 9.9 Żywy wabik (`lifesim.py`, `setup-lifesim.sh`)
-
-Symulacja użycia serwera na samej Almie; pełny opis, model i ograniczenia: `docs/ZYWY-WABIK.md`. `scripts/lifesim.py` jest instalowany jako
-`/usr/local/sbin/fs-housekeeping` (root, 0700) przez `scripts/setup-lifesim.sh` (idempotentny; `--dry-run`, `--disable`, `--enable`, `--remove`).
-Trzy podkomendy: `run` (timer `fs-housekeeping.timer` co 15 min; wykonuje akcje z najbliższego okna, czekając do ich losowej, dokładnej
-godziny), `plan` (wypisuje plan dnia, czysta funkcja daty) i `backup` (timer o 02:10, `finanse-RRRRMMDD.tar.gz` w `/var/backups`, 7 ostatnich).
-Zapisuje wyłącznie w `Finanse/{Faktury,Rozliczenia_VAT,Zestawienia,Budzet,do_sprawdzenia}` jako konta z grupy `finanse` (`seteuid`),
-nigdy w Archiwum z przynętą. Stan (`/var/lib/fs-housekeeping`: `state.json`, `last_run`, flaga `disabled`) tylko dla roota. Zmienne środowiskowe
-na potrzeby testów: `FSH_ROOT`, `FSH_STATE`, `FSH_BACKUPS`, `FSH_GROUP`, `FSH_USERS`, `FSH_NOW`, `FSH_SETUID`. Test: `sh scripts/tests/lifesim_test.sh`
-(sztuczny zegar, dwa tygodnie, granice zapisu, numeracja faktur, blokada, przerwa w pracy, kopia). `doctor.sh` sprawdza timery, ostatni przebieg,
-wyłącznik, kopię i `sysstat`, ale tylko gdy skrypt jest zainstalowany.
 
 ## Dodatek: powiązane dokumenty
 

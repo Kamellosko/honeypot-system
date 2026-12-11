@@ -16,7 +16,7 @@ System niczego nie blokuje, tylko zbiera dowody.
 | [`server/`](server/README.md) | serwer w Javie, API ([`server/docs/api.md`](server/docs/api.md)), wykrywanie atakujących ([`attacker-detection.md`](server/docs/attacker-detection.md)), certyfikaty |
 | [`docs/schema/event-v2.schema.json`](docs/schema/event-v2.schema.json) | JSON Schema bloku `event` (schema v2); wersja projektu w pliku `VERSION`; od 0.3.0 także `auth.attempt` (hasła z prób SSH) i `net.scan` |
 | `dashboard/` | statyczny dashboard serwowany przez serwer |
-| `scripts/` | `install-all.sh` (cała instalacja jedną komendą), `doctor.sh` (diagnostyka tylko do odczytu), `setup-lifesim.sh` (opcjonalny „żywy wabik", [`docs/ZYWY-WABIK.md`](docs/ZYWY-WABIK.md)), instalatory usług, `setup-realism.sh` (`hidepid`), skrzynka na alarmy (`setup-mail-host.sh`), kopia logu |
+| `scripts/` | `install-all.sh` (cała instalacja jedną komendą), `doctor.sh` (diagnostyka tylko do odczytu), instalatory usług, `setup-realism.sh` (`hidepid`), skrzynka na alarmy (`setup-mail-host.sh`), kopia logu |
 | [`samba_structure/`](samba_structure/ustalenia-konfiguracja.md) | persona „Dział Finansów" (SSH + Samba z `full_audit`, okruszek `backup_srv`) |
 
 ## Szybki start

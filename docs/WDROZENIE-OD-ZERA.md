@@ -88,7 +88,6 @@ Przy pierwszym uruchomieniu potrzebuje internetu (adapter NAT w VirtualBoxie), a
 | `--samba` | skonfiguruj wabika ponownie (domyślnie pomijany, gdy `smb` już działa) |
 | `--no-samba` | pomiń wabika nawet przy pierwszej instalacji |
 | `--no-realism` | pomiń `hidepid=2` (ukrycie procesów przed zwykłymi kontami) |
-| `--lifesim` | dodatkowo „żywy wabik": zmiany plików w godzinach pracy i nocna kopia (rozdział 10c; domyślnie wyłączone) |
 
 **5. Sprawdzenie [Alma]**
 
@@ -472,28 +471,6 @@ pominięte (brak programu lub uprawnień; bez `sudo` część sprawdzeń da WARN
 `OK=… WARN=… FAIL=…`, a kod wyjścia to 0 bez FAIL i 1 z FAIL. `HP_AGENT_ID` podaj, gdy ID agenta różni się od nazwy hosta.
 Test skryptu: `sh scripts/tests/doctor_test.sh`.
 
-## 10c. Żywy wabik **[Alma, opcjonalne]**
-
-Serwer plików, na którym nic się nie dzieje, jest podejrzany. `scripts/setup-lifesim.sh` sprawia, że wabik wygląda na używany: w godzinach pracy
-(pon–pt 7:30–17:30, rzadko sobota) w udziale `Finanse` pojawiają się nowe faktury, zmienia się budżet (z plikiem blokady `~$...`),
-dochodzą krótkie notatki, a na koniec miesiąca rozliczenie VAT. W tle chodzi nocna kopia do `/var/backups` (7 ostatnich) i `sysstat`
-(historia obciążenia dla `sar`). Model, liczby i ograniczenia: [`docs/ZYWY-WABIK.md`](ZYWY-WABIK.md).
-
-```bash
-sudo /usr/local/sbin/fs-housekeeping plan        # (po instalacji) podgląd planu dnia, nic nie zmienia
-sudo ./scripts/setup-lifesim.sh                  # włącz (albo: install-all.sh --lifesim)
-sudo ./scripts/setup-lifesim.sh --disable        # wyłącznik awaryjny (zmiany plików ustają)
-sudo ./scripts/setup-lifesim.sh --enable         # zdejmij wyłącznik
-sudo ./scripts/setup-lifesim.sh --remove         # usuń timery i skrypt (stan i kopie zostają)
-```
-
-Co to oznacza dla wykrywania: agent widzi te zmiany jako zwykłe zdarzenia plików (`file.change`), bo nie odróżnia crona od atakującego.
-To kilkanaście akcji na dzień roboczy (każda to 1–3 zdarzenia). Symulacja nie dotyka Archiwum ani przynęty, nie loguje się przez SSH ani Sambę
-i nie robi nieudanych logowań, więc nie wywołuje alarmów ani wpisów w tabeli atakujących. Ograniczenie: zmiany nie mają odpowiednika w logach
-Samby i `wtmp`; ktoś z rootem, który to porówna, zobaczy rozbieżność (rozwiąże to dopiero druga maszyna z prawdziwymi sesjami).
-**Nie uruchomione na prawdziwej Almie.** Po włączeniu: po kilku godzinach `sudo ./scripts/doctor.sh` (sprawdza timery, ostatni przebieg, kopię,
-`sysstat`), a po dniu przejrzyj dashboard. Przy przywracaniu snapshotu maszyny zegar się cofa; zapisuj stan maszyny zamiast przywracać snapshot.
-
 ## 11. Utwardzenie końcowe i sprzątanie
 
 Robisz to **na końcu**, gdy wszystko działa i masz zapisane hasła. Kolejność ma znaczenie.
@@ -598,7 +575,7 @@ Kompilator na wabiku jest drobnym śladem; stąd zalecenie osobnej maszyny buduj
   z nowymi Windowsami (domyślnie blokują logowanie gościa), konfiguracja `PasswordAuthentication` pod wpływem
   innych reguł `sshd`.
 - **Nie uruchomione na prawdziwej Almie** (powstały i przeszły testy lokalne, ale pierwsze użycie jest próbą): `install-all.sh` w całości,
-  `doctor.sh`, żywy wabik (`setup-lifesim.sh`, rozdział 10c), wysyłka maili o incydencie z cooldownem, alarm o ciszy agenta (`alert.agent_silence_minutes`), filtr linii logu w agencie
+  `doctor.sh`, wysyłka maili o incydencie z cooldownem, alarm o ciszy agenta (`alert.agent_silence_minutes`), filtr linii logu w agencie
   (jeśli Samba nie loguje linii `Auth:`, nieudane logowania z duplikatów nie zostałyby zgłoszone; `doctor.sh` to sprawdza) oraz hook PAM
   (domyślnie wyłączony).
 - Pełne `make check` agenta wymaga Almy (libcurl, libtdb); testy Javy (`mvn test`) przechodzą lokalnie.

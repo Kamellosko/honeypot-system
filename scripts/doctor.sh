@@ -6,8 +6,7 @@
 #
 # Kod wyjścia: 0 gdy brak [FAIL], 1 gdy jest choć jeden [FAIL].
 # Ścieżki można nadpisać (testy): HP_ETC_SYSMON, HP_DATA_DIR, HP_CA_ANCHORS, HP_SMB_CONF,
-# HP_AGENT_OVERRIDE, HP_URL (adres kolektora), HP_AGENT_ID (domyślnie z drop-inu systemd albo hostname -s),
-# HP_LIFESIM_BIN, HP_LIFESIM_STATE, HP_BACKUPS_DIR (żywy wabik, sprawdzany tylko gdy zainstalowany).
+# HP_AGENT_OVERRIDE, HP_URL (adres kolektora), HP_AGENT_ID (domyślnie z drop-inu systemd albo hostname -s).
 set -u
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -17,9 +16,6 @@ ANCHORS=${HP_CA_ANCHORS:-/etc/pki/ca-trust/source/anchors}
 SMB_CONF=${HP_SMB_CONF:-/etc/samba/smb.conf}
 OVERRIDE=${HP_AGENT_OVERRIDE:-/etc/systemd/system/sys-auditd.service.d/override.conf}
 URL=${HP_URL:-https://127.0.0.1:8443}
-LS_BIN=${HP_LIFESIM_BIN:-/usr/local/sbin/fs-housekeeping}
-LS_STATE=${HP_LIFESIM_STATE:-/var/lib/fs-housekeeping}
-BACKUPS=${HP_BACKUPS_DIR:-/var/backups}
 PROPS="$ETC/collector.properties"
 ROOT=0; [ "$(id -u)" = 0 ] && ROOT=1
 
@@ -168,31 +164,6 @@ check_hidepid() {
   else warn "/proc bez hidepid=2 (opcjonalne)" "sudo ./scripts/setup-realism.sh"; fi
 }
 
-# Żywy wabik (scripts/setup-lifesim.sh): sprawdzany tylko gdy zainstalowany.
-check_lifesim() {
-  [ -e "$LS_BIN" ] || return 0
-  local t age newest
-  for t in fs-housekeeping.timer fs-housekeeping-backup.timer; do
-    if [ "$(systemctl is-active "$t" 2>/dev/null)" = active ]; then ok "żywy wabik: $t aktywny"
-    else fail "żywy wabik: $t nieaktywny" "sudo ./scripts/setup-lifesim.sh"; fi
-  done
-  [ -e "$LS_STATE/disabled" ] && warn "żywy wabik: wyłączony wyłącznikiem awaryjnym (pliki się nie zmieniają)" "sudo ./scripts/setup-lifesim.sh --enable"
-  if [ -r "$LS_STATE/last_run" ]; then
-    age=$(( $(date +%s) - $(stat -c %Y "$LS_STATE/last_run") ))
-    if [ "$age" -le 2700 ]; then ok "żywy wabik: ostatni przebieg $((age / 60)) min temu"
-    else fail "żywy wabik: ostatni przebieg $((age / 60)) min temu (timer co 15 min)" "journalctl -u fs-housekeeping -n 30; sudo systemctl start fs-housekeeping.service"; fi
-  elif [ "$ROOT" = 0 ]; then need_root "żywy wabik: stan"
-  else warn "żywy wabik: brak jeszcze przebiegu" "poczekaj do pełnego kwadransa albo: sudo systemctl start fs-housekeeping.service"; fi
-  newest=$(ls -t "$BACKUPS"/finanse-*.tar.gz 2>/dev/null | head -n1)
-  if [ -n "$newest" ]; then
-    age=$(( $(date +%s) - $(stat -c %Y "$newest") ))
-    if [ "$age" -le 129600 ]; then ok "żywy wabik: najnowsza kopia sprzed $((age / 3600)) h"
-    else warn "żywy wabik: najnowsza kopia sprzed $((age / 3600)) h (oczekiwana nocna)" "systemctl status fs-housekeeping-backup.timer"; fi
-  else warn "żywy wabik: brak kopii w $BACKUPS" "pierwsza powstanie o 02:10; sprawdź: systemctl list-timers fs-housekeeping-backup.timer"; fi
-  if [ "$(systemctl is-active sysstat 2>/dev/null)" = active ]; then ok "sysstat (sar) aktywny"
-  else warn "sysstat nieaktywny (sar bez historii)" "sudo dnf install -y sysstat && sudo systemctl enable --now sysstat"; fi
-}
-
 check_cleanup() {
   local perm
   if perm=$(stat -c %a "$PROPS" 2>/dev/null); then
@@ -209,7 +180,7 @@ check_cleanup() {
 
 [ "$ROOT" = 1 ] || echo "Uwaga: bez roota część sprawdzeń da WARN; pełny wynik: sudo $0"
 for c in check_services check_collector check_agent check_versions check_ca check_disk \
-         check_alerts check_samba check_firewall check_hidepid check_lifesim check_cleanup; do
+         check_alerts check_samba check_firewall check_hidepid check_cleanup; do
   "$c" || true
 done
 echo
