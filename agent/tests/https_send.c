@@ -20,10 +20,10 @@ CURL *__wrap_curl_easy_init(void) {
 }
 
 int main(int argc, char **argv) {
-  if ((argc != 3 && argc != 5) ||
-      (argc == 5 && strcmp(argv[1], "send")) ||
+  if ((argc != 3 && argc != 5 && argc != 6) ||
+      (argc >= 5 && strcmp(argv[1], "send")) ||
       (argc == 3 && strcmp(argv[1], "queue") && strcmp(argv[1], "count"))) {
-    fprintf(stderr, "usage: %s queue|count STATE or send STATE IP PORT\n", argv[0]);
+    fprintf(stderr, "usage: %s queue|count STATE or send STATE IP PORT [ROUNDS]\n", argv[0]);
     return 2;
   }
   struct hp_store store;
@@ -48,7 +48,9 @@ int main(int argc, char **argv) {
       hp_store_close(&store);
       return 2;
     }
-    result = hp_send_pending(&store, argv[3], (unsigned short)port);
+    // ROUNDS > 1 runs several sending rounds in this one process (the agent's sender thread does the same).
+    int rounds = argc == 6 ? atoi(argv[5]) : 1;
+    for (int i = 0; i < rounds || i == 0; i++) result = hp_send_pending(&store, argv[3], (unsigned short)port);
     if (result >= 0) printf("%d\n", result);
   }
   hp_store_close(&store);

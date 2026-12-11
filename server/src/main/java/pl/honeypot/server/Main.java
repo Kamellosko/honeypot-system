@@ -17,13 +17,9 @@ import org.eclipse.jetty.util.ssl.SslContextFactory;
 import pl.honeypot.server.alert.AlertConfig;
 import pl.honeypot.server.alert.AlertService;
 import pl.honeypot.server.alert.SmtpMailer;
-import pl.honeypot.server.api.AgentsHandler;
-import pl.honeypot.server.api.AttackersHandler;
-import pl.honeypot.server.api.EventsQueryHandler;
-import pl.honeypot.server.api.ReportHandler;
-import pl.honeypot.server.api.VersionHandler;
-import pl.honeypot.server.api.StatsHandler;
+import pl.honeypot.server.api.Routes;
 import pl.honeypot.server.store.JsonlLog;
+import pl.honeypot.server.store.LogCleaner;
 import pl.honeypot.server.store.ReportStore;
 
 public final class Main {
@@ -45,6 +41,10 @@ public final class Main {
         ReportStore reports = new ReportStore(
                 new JsonlLog(cfg.dataDir().resolve("events.jsonl"), mapper, "event_id"),
                 cfg.confirmAccounts(), cfg.breadcrumbMarker());
+        if (cfg.cleanupContactDays() > 0) {
+            new LogCleaner(reports, cfg.cleanupContactDays()).start();
+            System.out.println("cleanup: daily, contact-only addresses older than " + cfg.cleanupContactDays() + " days");
+        }
         if (cfg.alert().enabled()) {
             AlertService alerts = new AlertService(cfg.alert(), new SmtpMailer(cfg.alert()), Clock.systemUTC());
             alerts.start();
@@ -84,19 +84,8 @@ public final class Main {
             }
         });
 
-        // Agent -> server. The agent posts to /events (hardcoded in port.c), so that
-        // path stays; /api/events is the same ingress under the unified /api/* namespace.
-        ReportHandler ingest = new ReportHandler(reports, cfg.port());
-        app.post("/events", ingest);
-        app.post("/api/events", ingest);
-
-        // Server -> operator (read-only views for the dashboard).
-        app.get("/api/agents", new AgentsHandler(reports));
-        app.get("/api/events", new EventsQueryHandler(reports));
-        app.get("/api/stats", new StatsHandler(reports));
         String version = Main.class.getPackage().getImplementationVersion();
-        app.get("/api/version", new VersionHandler(version != null ? version : "dev"));
-        app.get("/api/attackers", new AttackersHandler(reports));
+        Routes.register(app, reports, cfg.port(), version != null ? version : "dev");
 
         app.start();
     }

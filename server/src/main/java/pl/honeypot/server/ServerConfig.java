@@ -24,7 +24,8 @@ public record ServerConfig(
         Path dashboardDir,
         Set<String> confirmAccounts,
         String breadcrumbMarker,
-        AlertConfig alert) {
+        AlertConfig alert,
+        int cleanupContactDays) {
 
     public static ServerConfig load(Path file) throws IOException {
         Properties p = new Properties();
@@ -51,15 +52,31 @@ public record ServerConfig(
                 .map(String::trim).filter(x -> !x.isEmpty()).collect(Collectors.toSet());
         String marker = p.getProperty("detection.breadcrumb.marker", "kopia_zapasowa.sh").trim();
 
+        int cleanupDays = wholeNumber(p, "cleanup.contact_days", "7");   // 0 turns cleanup off
+
         return new ServerConfig(
                 p.getProperty("server.bind", "127.0.0.1"),
-                Integer.parseInt(p.getProperty("server.port", "8443")),
+                wholeNumber(p, "server.port", "8443"),
                 Path.of(p.getProperty("data.dir", "data")),
                 Path.of(keystore),
                 p.getProperty("server.keystore.password", ""),
                 Path.of(p.getProperty("dashboard.dir", "../dashboard")),
                 confirmAccounts,
                 marker,
-                AlertConfig.from(p));
+                AlertConfig.from(p),
+                cleanupDays);
+    }
+
+    // A non-negative integer setting; a bad value names the key instead of dying with a bare NumberFormatException.
+    private static int wholeNumber(Properties p, String key, String fallback) throws IOException {
+        try {
+            int n = Integer.parseInt(p.getProperty(key, fallback).trim());
+            if (n >= 0) {
+                return n;
+            }
+        } catch (NumberFormatException e) {
+            // falls through to the message below
+        }
+        throw new IOException(key + " must be a whole number (>= 0)");
     }
 }

@@ -29,13 +29,9 @@ class QueryApiTest {
     void start() throws Exception {
         Path dir = Files.createTempDirectory("hp-query");
         ReportStore store = new ReportStore(new JsonlLog(dir.resolve("e.jsonl"), mapper, "event_id"), Set.of(), "");
-        app = Javalin.create()
-                .post("/events", new ReportHandler(store, 8443))
-                .get("/api/events", new EventsQueryHandler(store))
-                .get("/api/agents", new AgentsHandler(store))
-                .get("/api/stats", new StatsHandler(store))
-                .get("/api/attackers", new AttackersHandler(store))
-                .start(0);
+        app = Javalin.create();
+        Routes.register(app, store, 8443, "9.9.9");
+        app.start(0);
     }
 
     @AfterEach
@@ -149,5 +145,27 @@ class QueryApiTest {
         app = Javalin.create().get("/api/events", new EventsQueryHandler(store)).start(0);
         assertEquals(1000, mapper.readTree(get("/api/events?limit=5000").body()).size());
         assertEquals(100, mapper.readTree(get("/api/events").body()).size(), "default limit");
+    }
+
+    @Test
+    void everyRouteMainServesIsRegistered() throws Exception {
+        for (String p : new String[] {"/api/events", "/api/agents", "/api/stats", "/api/attackers", "/api/version"}) {
+            assertEquals(200, get(p).statusCode(), p);
+        }
+        JsonNode v = mapper.readTree(get("/api/version").body());
+        assertEquals("9.9.9", v.get("server_version").asText());
+        assertEquals(1, v.get("schema_versions").get(0).asInt());
+        assertEquals(2, v.get("schema_versions").get(1).asInt());
+    }
+
+    @Test
+    void ingestIsReachableOnBothPaths() throws Exception {
+        for (String path : new String[] {"/events", "/api/events"}) {
+            String body = "{\"schema_version\":1,\"report_id\":\"" + String.format("%064x", ++counter)
+                    + "\",\"agent_id\":\"a1\",\"source\":\"log\",\"operation\":\"append\"}";
+            assertEquals(201, http(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + app.port() + path))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(body))).statusCode(), path);
+        }
     }
 }

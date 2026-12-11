@@ -60,7 +60,7 @@ class ReportHandlerTest {
 
     @Test
     void acceptsV2WithEvent() throws Exception {
-        assertEquals(201, post(2, event("system.heartbeat", "info")));
+        assertEquals(201, post(2, event("system.observation_gap", "medium")));
     }
 
     @Test

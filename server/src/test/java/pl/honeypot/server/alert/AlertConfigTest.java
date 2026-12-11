@@ -49,4 +49,36 @@ class AlertConfigTest {
                 "alert.enabled", "true", "alert.smtp.host", "h", "alert.from", "honeypot@x.local", "alert.to", " , ")));
         assertTrue(e.getMessage().contains("alert.to"));
     }
+
+    @Test
+    void notANumberNamesTheKey() {
+        for (String key : new String[] {"alert.smtp.port", "alert.max_per_hour"}) {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                    () -> AlertConfig.from(props(key, "abc")));
+            assertTrue(e.getMessage().contains(key), e.getMessage());
+        }
+    }
+
+    private static Properties enabled(String... extra) {
+        Properties p = props("alert.enabled", "true", "alert.smtp.host", "h", "alert.from", "a@x.pl", "alert.to", "b@x.pl");
+        for (int i = 0; i < extra.length; i += 2) {
+            p.setProperty(extra[i], extra[i + 1]);
+        }
+        return p;
+    }
+
+    @Test
+    void loginWithoutStarttlsIsRefusedSoThePasswordNeverTravelsInTheClear() {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> AlertConfig.from(enabled("alert.smtp.user", "u", "alert.smtp.password", "secret")));
+        assertTrue(e.getMessage().contains("alert.smtp.starttls"), e.getMessage());
+    }
+
+    @Test
+    void loginWithStarttlsAndPlainSendingAreAccepted() {
+        assertTrue(AlertConfig.from(enabled("alert.smtp.user", "u", "alert.smtp.password", "p", "alert.smtp.starttls", "true")).starttls());
+        assertFalse(AlertConfig.from(enabled()).starttls());   // no login: plain SMTP is fine
+        // disabled alerts are not validated at all, as before
+        assertFalse(AlertConfig.from(props("alert.smtp.user", "u")).enabled());
+    }
 }
