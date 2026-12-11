@@ -131,7 +131,7 @@ class ReportStoreAlertTest {
             fail("203.0.113.9", "root");
         }
         store.insert(report("authentication_success", null,
-                ",\"content\":\"Accepted password for backup_srv from 203.0.113.9 port 1 ssh2\""));
+                ",\"content\":\"Nov 20 17:03:58 fs sshd[1]: Accepted password for backup_srv from 203.0.113.9 port 1 ssh2\""));
         assertEquals(2, notices.size());
         assertEquals("confirmed", notices.get(1).attacker().threat());
         assertTrue(notices.get(1).newLevel());
@@ -173,7 +173,7 @@ class ReportStoreAlertTest {
             fail("203.0.113.9", "root");
         }
         store.insert(report("authentication_success", null,
-                ",\"content\":\"Accepted password for backup_srv from 203.0.113.9 port 1 ssh2\""));
+                ",\"content\":\"Nov 20 17:03:58 fs sshd[1]: Accepted password for backup_srv from 203.0.113.9 port 1 ssh2\""));
         var a = store.attackers().get(0);
         assertEquals("confirmed", a.threat());
         assertTrue(a.lastBruteForce() != null);

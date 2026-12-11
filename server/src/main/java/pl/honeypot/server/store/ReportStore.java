@@ -6,9 +6,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -78,6 +80,7 @@ public final class ReportStore {
         boolean probed;           // service probe without a valid banner (net.probe, e.g. nmap -sV)
         long invalidUsers;        // logins to accounts that do not exist (auth.invalid_user)
         boolean decoyAttempt;     // tried to log in to a decoy account (confirmAccounts), even with a wrong password
+        boolean everAlerted;      // ever reached an alert level; never cleared, so cleanup keeps its events
         String alertedLevel;      // highest alert level seen so far (live or replayed); cleared after REARM_AFTER of silence,
                                   // so an attacker returning after a break is marked "NOWY INCYDENT" again
         Instant lastBruteForce;   // last time the failure window reached FAIL_THRESHOLD (stays after the window empties)
@@ -132,8 +135,12 @@ public final class ReportStore {
     }
 
     // Successful SSH login line; a login to one of confirmAccounts means the attacker used the breadcrumb password.
+    // Anchored to the start of a line and to the syslog header ("Nov 20 17:03:58 host sshd[1]: "): the user name in
+    // "Invalid user ..." / "Failed password for ..." lines is typed by the attacker and could carry a whole fake
+    // "Accepted password for backup_srv from <someone else's IP>", but it always stands after the real header.
     private static final Pattern SSH_ACCEPTED = Pattern.compile(
-            "Accepted (?:password|publickey) for (\\S+) from (\\d{1,3}(?:\\.\\d{1,3}){3})");
+            "^(?:\\S+\\s+){1,4}sshd(?:-session)?\\[\\d+\\]:\\s+Accepted (?:password|publickey) for (\\S+) from "
+                    + "(\\d{1,3}(?:\\.\\d{1,3}){3})", Pattern.MULTILINE);
 
     // Event types the agent knows today (schema v2 catalog). Others are still stored, just counted separately.
     public static final Set<String> KNOWN_EVENT_TYPES = Set.of("file.change", "net.connection", "auth.failure",
@@ -152,7 +159,16 @@ public final class ReportStore {
     private final Set<String> confirmAccounts;
     private final String breadcrumbMarker;
 
-    private final Set<String> seen = ConcurrentHashMap.newKeySet();
+    // Dedup memory: the newest SEEN_MAX report ids (FIFO). A retry arrives within minutes, so an id older than that
+    // being accepted twice is not a real case; without a bound this set grew by 64 bytes of text per report, forever.
+    // Every access is under lock.
+    static final int SEEN_MAX = 100_000;
+    private final Set<String> seen = Collections.newSetFromMap(new LinkedHashMap<String, Boolean>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
+            return size() > SEEN_MAX;
+        }
+    });
     private final Map<String, AgentState> agents = new ConcurrentHashMap<>();
     private final Map<String, Long> bySource = new ConcurrentHashMap<>();
     private final Map<String, Long> byClassification = new ConcurrentHashMap<>();
@@ -223,7 +239,7 @@ public final class ReportStore {
             Instant now = Instant.now();
             Set<String> stale = new HashSet<>();
             for (AttackerState s : attackers.values()) {
-                if ("contact".equals(threatOf(s, now)) && s.lastSeen != null && s.lastSeen.isBefore(now.minus(contactAge))) {
+                if (!s.everAlerted && "contact".equals(threatOf(s, now)) && s.lastSeen != null && s.lastSeen.isBefore(now.minus(contactAge))) {
                     stale.add(s.ip);
                 }
             }
@@ -391,7 +407,9 @@ public final class ReportStore {
                     markAttacker(m.group(2), at, true, false);
                 }
             }
-            if (!breadcrumbMarker.isEmpty() && content.contains(breadcrumbMarker)) {
+            // Only a Samba audit line says a file was opened; an SSH user name or any other text may contain the marker.
+            boolean sambaAudit = "samba_audit".equals(classification) || "samba.audit".equals(eventType);
+            if (sambaAudit && !breadcrumbMarker.isEmpty() && content.contains(breadcrumbMarker)) {
                 markAttacker(firstEndpoint(n), at, false, true);
             }
         }
@@ -476,6 +494,7 @@ public final class ReportStore {
             if (!ALERT_LEVELS.contains(level)) {
                 continue;
             }
+            s.everAlerted = true;
             boolean newLevel = rank(level) > rank(s.alertedLevel);
             if (newLevel) {
                 s.alertedLevel = level;
@@ -661,9 +680,16 @@ public final class ReportStore {
     }
 
     // Collected reports, newest first, optionally filtered and capped.
+    // A filter that matches nothing would otherwise read the whole file on every dashboard refresh (every 4 s).
+    static final int LIST_SCAN_MAX = 20_000;
+
     public List<JsonNode> list(String agentId, String source, Integer limit) {
         List<JsonNode> out = new ArrayList<>();
+        int[] scanned = {0};
         log.readNewestFirst(n -> {
+            if (++scanned[0] > LIST_SCAN_MAX) {
+                return false;
+            }
             if (agentId != null && !agentId.equals(text(n, "agent_id"))) {
                 return true;
             }

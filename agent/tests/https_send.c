@@ -20,10 +20,11 @@ CURL *__wrap_curl_easy_init(void) {
 }
 
 int main(int argc, char **argv) {
-  if ((argc != 3 && argc != 5 && argc != 6) ||
+  if ((argc != 3 && argc != 4 && argc != 5 && argc != 6) ||
       (argc >= 5 && strcmp(argv[1], "send")) ||
-      (argc == 3 && strcmp(argv[1], "queue") && strcmp(argv[1], "count"))) {
-    fprintf(stderr, "usage: %s queue|count STATE or send STATE IP PORT [ROUNDS]\n", argv[0]);
+      (argc == 3 && strcmp(argv[1], "queue") && strcmp(argv[1], "count")) ||
+      (argc == 4 && strcmp(argv[1], "queue"))) {
+    fprintf(stderr, "usage: %s queue STATE [TAG] | count STATE | send STATE IP PORT [ROUNDS]\n", argv[0]);
     return 2;
   }
   struct hp_store store;
@@ -34,7 +35,10 @@ int main(int argc, char **argv) {
   int result = -1;
   if (!strcmp(argv[1], "queue")) {
     static const unsigned char content[] = "fixture payload\n";
-    result = hp_report_simple(&store, "status", "fixture_event", "/fixture/path",
+    // TAG makes the operation (and so the report id) differ, to queue several distinct reports.
+    char operation[64] = "fixture_event";
+    if (argc == 4) snprintf(operation, sizeof(operation), "fixture_event_%.40s", argv[3]);
+    result = hp_report_simple(&store, "status", operation, "/fixture/path",
                               NULL, content, sizeof(content) - 1);
   } else if (!strcmp(argv[1], "count")) {
     result = hp_store_pending_count(&store);

@@ -92,7 +92,7 @@ Przy pierwszym uruchomieniu potrzebuje internetu (adapter NAT w VirtualBoxie), a
 **5. Sprawdzenie [Alma]**
 
 ```bash
-curl --cacert ~/hp/server/certs/ca.crt https://127.0.0.1:8443/api/version
+sudo curl --cacert ~/hp/server/certs/ca.crt https://127.0.0.1:8443/api/version
 sudo /usr/lib/jvm/java-21-openjdk/bin/java -jar /opt/sysmon/collector.jar --test-alert /etc/sysmon/collector.properties
 ```
 
@@ -233,7 +233,7 @@ Sprawdzenie:
 
 ```bash
 systemctl is-active sysmon-collector
-curl --cacert ~/hp/server/certs/ca.crt https://127.0.0.1:8443/api/stats
+sudo curl --cacert ~/hp/server/certs/ca.crt https://127.0.0.1:8443/api/stats
 ```
 
 Ma być `active` i JSON z licznikami (same zera na początku to normalne).
@@ -321,7 +321,7 @@ systemctl is-active sys-auditd
 Po około minucie agent jest `online`:
 
 ```bash
-curl --cacert ~/hp/server/certs/ca.crt https://127.0.0.1:8443/api/agents | python3 -m json.tool
+sudo curl --cacert ~/hp/server/certs/ca.crt https://127.0.0.1:8443/api/agents | python3 -m json.tool
 ```
 
 Zasada na później: gdy uruchamiasz instalator jako **inny** użytkownik niż właściciel repozytorium (np. jako `svc-admin`
@@ -567,7 +567,7 @@ Kompilator na wabiku jest drobnym śladem; stąd zalecenie osobnej maszyny buduj
 | Skrypt „zawisł" w kroku SELinux | to normalne (1-3 min), nie przerywaj |
 | Nowy kod nie działa po instalatorze | starsze instalatory używały `enable --now`, które nie restartuje działającej usługi; obecne restartują |
 | `make: Brak dostępu` w `agent/build` | katalog zrobił root; instalator przejmuje go przez `chown`, ręcznie: `sudo chown -R $USER: agent/build` |
-| Dashboard pusty lub stare adresy | Ctrl+F5; API jest pod `/api/*` (bez `v1`); sprawdź `curl ... /api/stats` na Almie |
+| Dashboard pusty lub stare adresy | Ctrl+F5; API jest pod `/api/*` (bez `v1`); sprawdź `sudo curl ... /api/stats` na Almie (zwykłe konto dostaje odmowę, to działanie strażnika portu) |
 | `ip a` pokazuje `10.0.2.15` | karta NAT; odłącz Adapter 1 w VirtualBoxie |
 | `last` pokazuje dziwne wpisy | aktualny skrypt zasiewa poprawny `wtmp`; w starszych użyj poprawionej wersji |
 | Alarmy e-mail nie przychodzą | najpierw `sudo ./scripts/doctor.sh` (sprawdza `alert.enabled` i osiągalność SMTP). Najczęściej: brak `server/alert.properties` przy instalacji (alarmy są wtedy po cichu wyłączone), `setup-mail-host.sh` uruchomiony bez `HP_IP=<IP_ALMY>` (poczta od Almy jest odrzucana) albo zapora hosta blokuje port 25 |

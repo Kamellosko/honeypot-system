@@ -103,7 +103,8 @@ Tylko HTTPS, nasłuch na `127.0.0.1:8443`. Agentów nie trzeba rejestrować — 
 5. **Sprzątanie** raz na dobę (pierwszy raz 10 min po starcie): serwer przepisuje `events.jsonl` atomowo i usuwa
    pozostałe heartbeaty, połączenia z loopbacka oraz połączenia adresów, które nie zrobiły nic poza połączeniem
    (poziom `contact`) i milczą dłużej niż `cleanup.contact_days` (domyślnie 7). Wszystko od adresów `suspicious`
-   w górę oraz luki obserwacji (`observation_gap`, `source_unavailable`) zostaje. Rozmiar pliku pilnuje dodatkowo
+   w górę, każdy adres, który kiedykolwiek osiągnął poziom alertowy (skaner, brute force; po minucie czy dziesięciu minutach
+   wraca do `contact`, ale jego dowody zostają), oraz luki obserwacji (`observation_gap`, `source_unavailable`) zostaje. Rozmiar pliku pilnuje dodatkowo
    `logrotate` (`/etc/logrotate.d/sysmon`: 200 MB, 14 archiwów).
 
 Reszta raportu (diffy, logi, połączenia) jest zapisywana bez interpretacji.

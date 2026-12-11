@@ -66,7 +66,9 @@ detection.breadcrumb.marker=kopia_zapasowa.sh # odczyt pliku z tym markerem = br
 
 Poziom `confirmed` i flaga `breadcrumb_read` biorą się z **parsowania treści logu**
 (`content`): „Accepted … for <konto> from <IP>" (udane SSH) oraz obecność markera
-okruszka w linii `full_audit` (IP z `network_context`). `confirmed` nadpisuje każdy
+okruszka w linii `full_audit` (IP z `network_context`). Obie reguły są odporne na tekst wpisany
+przez atakującego: „Accepted…" liczy się tylko na początku linii za nagłówkiem syslogu, a marker tylko
+w raporcie `samba_audit`. `confirmed` nadpisuje każdy
 inny poziom.
 
 Lista jest sortowana malejąco po poziomie, a przy remisie po czasie ostatniego

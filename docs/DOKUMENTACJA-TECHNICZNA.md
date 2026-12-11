@@ -122,7 +122,6 @@ Wdrożenie jest **jednomaszynowe**: Samba, agent, kolektor i dashboard działaj�
 | `server/src/main/java/pl/honeypot/server` | kolektor: `Main`, `ServerConfig`, `api/*`, `store/*` |
 | `server/config/server.properties` | konfiguracja deweloperska |
 | `server/scripts/gen-certs.sh` | lokalne CA i certyfikat serwera, keystore PKCS12 |
-| `server/deploy/honeypot-server.service` | wzorcowa jednostka systemd (instalator generuje własną) |
 | `dashboard/` | `index.html`, `app.js`, `style.css` (statyczne, serwowane przez kolektor) |
 | `scripts/` | `install-all.sh`, `doctor.sh`, instalatory usług, `setup-realism.sh`, `setup-mail-host.sh`, `sync-events.sh` |
 | `samba_structure/` | **obowiązująca** persona „Dział Finansów": `honeypot.conf.example`, `setup-honeypot.sh` |
@@ -988,6 +987,7 @@ ponawiany w nieskończoność jako pierwszy i blokowałby resztę.
 - **Ścieżki:** `openat2` z `RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS` (rozdz. 4.3).
 - **Uprawnienia:** `umask(0077)`, katalogi 0700, pliki 0600, `hp_private_file` odrzuca pliki cudze, czytelne dla innych lub z dodatkowymi dowiązaniami.
 - **Zerowanie pamięci:** bufory z treścią plików, logów, kont, adresów i hashy są zerowane przez `explicit_bzero` (kilkadziesiąt miejsc), żeby nie trafiły do swapa ani zrzutu pamięci.
+- **Jedno połączenie na wiele raportów:** uchwyt `CURL*` jest statyczny i budowany raz (`port.c`), więc seria raportów (np. atak brute-force) kosztuje jeden handshake TLS, a nie jeden na raport. Zerwane połączenie otwiera się ponownie przy następnej wysyłce.
 - **TLS:** `CURLOPT_SSL_VERIFYPEER=1`, `CURLOPT_SSL_VERIFYHOST=2`, bez opcji wyłączenia. Adres docelowy musi być w SAN certyfikatu kolektora.
 - **Maskowanie procesu:** nazwa procesu i `argv[0]` to `sys-auditd`. Utrudnia to odczytanie parametrów w `ps`, ale nie chroni przed rootem.
 
@@ -1464,7 +1464,7 @@ nie zależy od rozmiaru pliku. Uszkodzone linie są pomijane.
 
 ### 6.6 Stan w pamięci (`ReportStore`)
 
-Kolektor trzyma w pamięci: zbiór widzianych `report_id` (dedup), stan agentów, liczniki `by_source` / `by_operation` / `by_classification` i tablicę atakujących.
+Kolektor trzyma w pamięci: zbiór ostatnich 100 000 `report_id` (dedup, FIFO: starsze są zapominane, bo ponowna wysyłka przychodzi w minutach), stan agentów, liczniki `by_source` / `by_operation` / `by_classification` i tablicę atakujących.
 Wszystko jest **odbudowywane z `events.jsonl` przy starcie** (`rebuild`), więc restart nie gubi stanu (cena: pełne przeczytanie pliku przy starcie).
 
 #### Deduplikacja i kolejność zapisu
@@ -1667,8 +1667,8 @@ więc **każde zdalne IP** widziane w połączeniach lub nieudanych logowaniach 
 |---|---|---|
 | `tcp_connection_observed` | `connection.peer.ip`, `.mac`, `connection.local_port` | połączenie (i port lokalny do wykrywania skanów) |
 | `classification: authentication_failure` | `network_context.endpoints[0].ip` | nieudane logowanie |
-| treść logu (`content`) | regex `Accepted (password\|publickey) for <konto> from <IPv4>` | udane logowanie SSH; jeśli konto jest w `detection.confirm.accounts` → `confirmed` |
-| treść logu zawierająca `detection.breadcrumb.marker` | IP z `endpoints[0]` | flaga `breadcrumb_read` |
+| treść logu (`content`) | regex `Accepted (password\|publickey) for <konto> from <IPv4>`, zakotwiczony na początku linii za nagłówkiem syslogu (`... sshd[PID]: `) | udane logowanie SSH; jeśli konto jest w `detection.confirm.accounts` → `confirmed`. Kotwica chroni przed nazwą użytkownika typu `x Accepted password for backup_srv from 6.6.6.6`, którą wpisuje atakujący |
+| treść logu zawierająca `detection.breadcrumb.marker`, tylko w raporcie `samba_audit` / `samba.audit` | IP z `endpoints[0]` | flaga `breadcrumb_read` (marker w innym tekście, np. w nazwie użytkownika SSH, jest ignorowany) |
 | `event.type: auth.denied` | `event.src.ip` | nieudane logowanie (jak `authentication_failure`) |
 | `event.type: net.scan` | `event.src.ip` | flaga `scanned` (skan wykryty przez agenta) |
 | `event.type: net.probe` | `event.src.ip` | flaga `probed` (nie jest nieudanym logowaniem ani połączeniem) |
