@@ -130,6 +130,19 @@ class AlertServiceTest {
     }
 
     @Test
+    void bufferHoldsAThousandAttackersAndCountsTheRestAsSkipped() throws Exception {
+        AlertService s = service();
+        for (int i = 0; i < 1001; i++) {
+            s.activity(notice("10.0." + (i / 256) + "." + (i % 256), "brute_force", true, "auth.failure", "ssh", "root"));
+        }
+        s.activity(notice("10.0.0.0", "brute_force", false, "auth.failure", "ssh", "root"));   // known IP is still recorded
+        assertTrue(s.tick());
+        assertTrue(sent.get(0).subject().contains("1000 atakujących, 1001 zdarzeń"), sent.get(0).subject());
+        assertTrue(sent.get(0).body().contains("pominięto 1 zdarzeń"), sent.get(0).body());
+        assertFalse(sent.get(0).body().contains("10.0.3.232"), "the 1001st attacker is not listed");
+    }
+
+    @Test
     void eventWithoutDetailStillListsTheAttacker() throws Exception {
         AlertService s = service();
         s.activity(notice("192.168.56.4", "bait", true, null, null, null));

@@ -141,7 +141,4 @@ Kto to zrobił, z samego raportu nie wynika. Trzeba to dopasować po czasie do r
 
 ## Znane luki
 
-- Odczyt lub pobranie pliku nie zostawia śladu, bo Samba nie ma włączonego audytu operacji na plikach.
-- Brak korelacji zdarzeń i progów (np. „20 prób logowania z jednego IP"). Ocenia analityk.
-- Każde połączenie do portów 22, 139 i 445 jest zgłaszane jako połączenie z wabikiem, także Twoje własne sesje SSH i tunel do dashboardu. Maszyna ma stać w izolowanej sieci.
-- API serwera nie ma uwierzytelniania i chroni je tylko nasłuch na `127.0.0.1`.
+- Odczyt lub pobranie pliku ma problemy.
