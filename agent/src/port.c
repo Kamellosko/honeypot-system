@@ -25,6 +25,10 @@ static size_t read_report(char *data, size_t size, size_t count, void *context) 
   return ferror(input) ? CURL_READFUNC_ABORT : n;
 }
 
+// Set once a refusal was reported as an observation_gap, cleared by the next accepted report. Only the sender thread
+// touches it. It keeps a server that refuses everything from producing a gap for every gap.
+static int rejection_reported;
+
 int hp_send_pending(struct hp_store *store, const char *ip, unsigned short port) {
   int fd = openat(store->pending_fd, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
   if (fd < 0) return -1;
@@ -94,9 +98,17 @@ cleanup:
       // report; otherwise this one is retried first, forever, and blocks the rest.
       char parked[96];
       if (snprintf(parked, sizeof(parked), "%s.rejected", ent->d_name) < (int)sizeof(parked) &&
-          !renameat(store->pending_fd, ent->d_name, store->pending_fd, parked)) continue;
+          !renameat(store->pending_fd, ent->d_name, store->pending_fd, parked)) {
+        // stderr is closed outside --dev, so tell the operator through the pipeline: the gap shows up on the dashboard.
+        if (!rejection_reported) {
+          rejection_reported = 1;
+          hp_report_simple(store, "monitor", "observation_gap", "", "report_rejected", NULL, 0);
+        }
+        continue;
+      }
     }
     if (acknowledged) {
+      rejection_reported = 0;
       if (unlinkat(store->pending_fd, ent->d_name, 0) || hp_sync(store->pending_fd)) delivered = -1;
       else delivered = 1;
     }

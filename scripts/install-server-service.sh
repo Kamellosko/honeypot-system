@@ -84,6 +84,23 @@ fi
 chmod 640 /etc/sysmon/collector.properties
 chown root:sysmon /etc/sysmon/collector.properties
 
+echo ">> logrotate (events.jsonl)"
+tee /etc/logrotate.d/sysmon >/dev/null <<'LREOF'
+/var/lib/sysmon/events.jsonl {
+    size 200M
+    rotate 14
+    compress
+    delaycompress
+    copytruncate
+    missingok
+    notifempty
+}
+LREOF
+chmod 644 /etc/logrotate.d/sysmon
+if command -v logrotate >/dev/null 2>&1; then
+  logrotate -d /etc/logrotate.d/sysmon >/dev/null 2>&1 || { echo "logrotate: błąd składni w /etc/logrotate.d/sysmon" >&2; exit 1; }
+fi
+
 echo ">> Jednostka systemd"
 tee /etc/systemd/system/sysmon-collector.service >/dev/null <<EOF
 [Unit]

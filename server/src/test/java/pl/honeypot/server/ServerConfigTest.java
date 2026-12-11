@@ -64,9 +64,27 @@ class ServerConfigTest {
     }
 
     @Test
-    void nonNumericPortFailsLoudly() throws Exception {
-        // Today this is a NumberFormatException, not an IOException with a hint about the key; see the report.
-        assertThrows(Exception.class, () -> ServerConfig.load(
+    void nonNumericPortNamesTheKey() throws Exception {
+        IOException e = assertThrows(IOException.class, () -> ServerConfig.load(
                 props("server.keystore=" + ks() + "\nserver.keystore.password=x\nserver.port=abc\n")));
+        assertTrue(e.getMessage().contains("server.port"), e.getMessage());
+    }
+
+    @Test
+    void cleanupDaysDefaultsToSevenAndIsConfigurable() throws Exception {
+        String base = "server.keystore=" + ks() + "\nserver.keystore.password=x\n";
+        assertEquals(7, ServerConfig.load(props(base)).cleanupContactDays());
+        assertEquals(0, ServerConfig.load(props(base + "cleanup.contact_days=0\n")).cleanupContactDays());
+        assertEquals(30, ServerConfig.load(props(base + "cleanup.contact_days=30\n")).cleanupContactDays());
+    }
+
+    @Test
+    void badCleanupDaysNamesTheKey() throws Exception {
+        String base = "server.keystore=" + ks() + "\nserver.keystore.password=x\n";
+        for (String bad : new String[] {"abc", "-1"}) {
+            IOException e = assertThrows(IOException.class,
+                    () -> ServerConfig.load(props(base + "cleanup.contact_days=" + bad + "\n")));
+            assertTrue(e.getMessage().contains("cleanup.contact_days"), e.getMessage());
+        }
     }
 }

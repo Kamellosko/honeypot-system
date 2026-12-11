@@ -3,7 +3,7 @@
 Dokument opisuje, jak serwer rozpoznaje i klasyfikuje atakujących. Logika jest
 w [`ReportStore`](../src/main/java/pl/honeypot/server/store/ReportStore.java),
 wystawiona przez `GET /api/attackers`
-([`AttackersHandler`](../src/main/java/pl/honeypot/server/api/AttackersHandler.java)).
+(trasa w [`Routes`](../src/main/java/pl/honeypot/server/api/Routes.java)).
 Agent nie jest zmieniany — serwer korzysta z danych, które agent i tak wysyła.
 
 ## Założenie

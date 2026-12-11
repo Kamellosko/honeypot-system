@@ -67,6 +67,7 @@ Pola zależne od typu: `metadata`, `content_changes`, `evidence[]`, `connection{
 | `201` | `{"event_id": N, "report_id": "..."}` | zapisany (na dysku, `fsync`) — agent kasuje z kolejki |
 | `200` | `{"report_id": "...", "duplicate": true}` | ten `report_id` już był — agent kasuje |
 | `200` | `{"report_id": "...", "ignored": true}` | własne połączenie agenta z serwerem na loopbacku (zapobiega pętli zwrotnej); nie zapisano — agent kasuje |
+| `200` | `{"report_id": "...", "ignored": true}` | heartbeat (`system.heartbeat`): nie zapisano, agent jest tylko oznaczony jako żywy — agent kasuje |
 | `400` | błąd | zły JSON albo zła koperta (`schema_version`, `report_id`, `agent_id`, `source`, `operation`, `analysis.classification` `[A-Za-z0-9_.-]`, 1–64 znaki) albo więcej niż 1000 różnych `agent_id` — agent **przenosi raport do `*.rejected`** i wysyła następne |
 | `413` | błąd | raport > 64 MB — jak wyżej |
 | `5xx` | błąd | chwilowy problem — agent ponawia ten sam raport |

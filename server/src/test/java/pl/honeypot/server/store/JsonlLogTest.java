@@ -1,6 +1,8 @@
 package pl.honeypot.server.store;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -89,5 +91,61 @@ class JsonlLogTest {
             JsonNode n = mapper.readTree(line);
             assertEquals(2000, n.get("pad").asText().length());
         }
+    }
+
+    private Path seed(String... lines) throws Exception {
+        Path f = dir.resolve("r.jsonl");
+        Files.writeString(f, String.join("\n", lines) + "\n");
+        return f;
+    }
+
+    @Test
+    void rewriteDropsOnlyWhatPredicateRejects() throws Exception {
+        Path f = seed("{\"id\":1}", "{\"id\":2}", "{\"id\":3}", "{\"id\":4}");
+        JsonlLog log = new JsonlLog(f, mapper, "id");
+        JsonlLog.Rewritten r = log.rewrite(n -> n.get("id").asLong() % 2 == 0);
+        assertEquals(2, r.kept());
+        assertEquals(2, r.removed());
+        assertEquals(List.of(2L, 4L), ids(log));
+    }
+
+    @Test
+    void rewriteKeepsUnreadableLinesVerbatim() throws Exception {
+        Path f = seed("{\"id\":1}", "not json", "{\"id\":2}");
+        JsonlLog.Rewritten r = new JsonlLog(f, mapper, "id").rewrite(n -> false);
+        assertEquals("not json\n", Files.readString(f));
+        assertEquals(1, r.kept());
+        assertEquals(2, r.removed());
+    }
+
+    @Test
+    void rewriteOfMissingFileDoesNothing() throws Exception {
+        Path f = dir.resolve("none.jsonl");
+        JsonlLog.Rewritten r = new JsonlLog(f, mapper, "id").rewrite(n -> true);
+        assertEquals(0, r.kept());
+        assertEquals(0, r.removed());
+        assertTrue(Files.notExists(f));
+    }
+
+    @Test
+    void failedRewriteLeavesOriginalAndNoTmp() throws Exception {
+        Path f = seed("{\"id\":1}", "{\"id\":2}");
+        byte[] before = Files.readAllBytes(f);
+        JsonlLog log = new JsonlLog(f, mapper, "id");
+        assertThrows(IllegalStateException.class, () -> log.rewrite(n -> {
+            throw new IllegalStateException("boom");
+        }));
+        assertArrayEquals(before, Files.readAllBytes(f));
+        assertTrue(Files.notExists(f.resolveSibling("r.jsonl.tmp")));
+    }
+
+    @Test
+    void rewrittenFileIsPrivateAndAppendsStillWork() throws Exception {
+        Path f = seed("{\"id\":1}", "{\"id\":7}");
+        JsonlLog log = new JsonlLog(f, mapper, "id");
+        log.rewrite(n -> n.get("id").asLong() == 1);
+        assertEquals("rw-------", java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(f)));
+        log.append(Map.of("x", 1));
+        assertEquals(List.of(1L, 8L), ids(log));
     }
 }

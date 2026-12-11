@@ -90,6 +90,18 @@ class ReportHandlerPathsTest {
     }
 
     @Test
+    void heartbeatGets200WithIgnored() throws Exception {
+        start();
+        String hb = "{\"schema_version\":2,\"report_id\":\"" + ID + "\",\"agent_id\":\"a1\",\"source\":\"system\","
+                + "\"operation\":\"heartbeat\",\"event\":{\"category\":\"system\",\"type\":\"system.heartbeat\","
+                + "\"severity\":\"info\",\"outcome\":\"unknown\"}}";
+        HttpResponse<String> r = post(hb);
+        assertEquals(200, r.statusCode());
+        assertTrue(r.body().contains("\"ignored\":true"), r.body());
+        assertEquals(0, store.stats().totalEvents());
+    }
+
+    @Test
     void malformedFieldsAreRejected() throws Exception {
         start();
         List<String> bad = new ArrayList<>(List.of(

@@ -46,6 +46,7 @@ dodaje CA do magazynu zaufania systemu.
 | `dashboard.dir` | katalog dashboardu do serwowania; pusty lub brak = nie serwuj |
 | `detection.confirm.accounts` | konta-przynęty (po przecinku); udane logowanie = atakujący `confirmed` (domyślnie `backup_srv`) |
 | `detection.breadcrumb.marker` | fragment ścieżki okruszka; jego odczyt w logu = `breadcrumb_read` (domyślnie `kopia_zapasowa.sh`) |
+| `cleanup.contact_days` | po ilu dniach milczenia serwer usuwa z logu połączenia adresów, które nic poza połączeniem nie zrobiły (domyślnie `7`, `0` wyłącza sprzątanie) |
 
 Aby serwer był osiągalny z innej maszyny, ustaw `server.bind=0.0.0.0` i otwórz port w zaporze. Uwaga: API
 nie ma uwierzytelniania, więc nie rób tego poza odizolowaną siecią.

@@ -81,7 +81,9 @@ public final class ReportHandler implements Handler {
         if (r.rejected()) {
             throw new BadRequestResponse("too many distinct agents");
         }
-        if (r.duplicate()) {
+        if (r.ignored()) {
+            ctx.status(HttpStatus.OK).json(Map.of("report_id", reportId, "ignored", true));
+        } else if (r.duplicate()) {
             ctx.status(HttpStatus.OK).json(Map.of("report_id", reportId, "duplicate", true));
         } else {
             ctx.status(HttpStatus.CREATED).json(Map.of("event_id", r.eventId(), "report_id", reportId));
@@ -97,11 +99,8 @@ public final class ReportHandler implements Handler {
             return false;
         }
         JsonNode peer = c.get("peer");
-        return isLoopback(c.path("local_ip").asText("")) && peer != null && isLoopback(peer.path("ip").asText(""));
-    }
-
-    private static boolean isLoopback(String ip) {
-        return ip.startsWith("127.") || ip.equals("::1");
+        return ReportStore.isLoopback(c.path("local_ip").asText("")) && peer != null
+                && ReportStore.isLoopback(peer.path("ip").asText(""));
     }
 
     private static JsonNode read(Context ctx) {

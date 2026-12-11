@@ -977,6 +977,8 @@ Reakcja na odpowiedź:
 | 5xx, 408, 429 | raport zostaje; po 3 takich odpowiedziach z rzędu przebieg się kończy |
 | brak odpowiedzi (błąd połączenia, TLS) | przebieg się kończy, kolejna próba po 5 s |
 
+Zaparkowanie raportu agent zgłasza jednym raportem `observation_gap` (`source=monitor`, `error=report_rejected`); flaga w procesie (`rejection_reported`) zeruje się po pierwszym przyjętym raporcie, więc serwer odrzucający wszystko nie wywoła łańcucha luk. Po restarcie agenta może powstać jedna kolejna. Stderr jest poza `--dev` zamknięty, dlatego sygnał idzie potokiem raportów, a nie logiem.
+
 Pliki `.rejected` są odkładane na stałe (agent ich nie ponawia i nie czyści) i nie liczą się do limitu kolejki. Powód: bez parkowania jeden zły raport byłby
 ponawiany w nieskończoność jako pierwszy i blokowałby resztę.
 
@@ -1188,7 +1190,7 @@ Plik `.properties` jako pierwszy argument (domyślnie `config/server.properties`
 | `alert.smtp.host` | **wymagany przy `alert.enabled=true`** | serwer SMTP (laboratorium: przekaźnik na hoście, `192.168.56.1`) |
 | `alert.smtp.port` | `25` | |
 | `alert.smtp.starttls` | `false` | `true` = wymagaj STARTTLS |
-| `alert.smtp.user`, `alert.smtp.password` | puste | logowanie do serwera SMTP; puste = bez logowania |
+| `alert.smtp.user`, `alert.smtp.password` | puste | logowanie do serwera SMTP; puste = bez logowania. Wymaga `alert.smtp.starttls=true`, inaczej serwer nie wstanie |
 | `alert.from` | **wymagany przy `alert.enabled=true`** | nadawca |
 | `alert.to` | **wymagany przy `alert.enabled=true`** | odbiorcy po przecinku |
 | `alert.max_per_hour` | `60` | limit maili na godzinę |
@@ -1271,18 +1273,19 @@ Limit żądania to 64 MB (domyślny 1 MB odrzucałby diffy, a agent ponawiałby 
 Trasy:
 
 
-*`server/src/main/java/pl/honeypot/server/Main.java`, linie 72–80*
+*`server/src/main/java/pl/honeypot/server/api/Routes.java`* (jedna tabela tras, używana przez `Main` i przez testy)
 
 ```java
-        ReportHandler ingest = new ReportHandler(reports, cfg.port());
+        ReportHandler ingest = new ReportHandler(reports, serverPort);
         app.post("/events", ingest);
         app.post("/api/events", ingest);
 
         // Server -> operator (read-only views for the dashboard).
-        app.get("/api/agents", new AgentsHandler(reports));
         app.get("/api/events", new EventsQueryHandler(reports));
-        app.get("/api/stats", new StatsHandler(reports));
-        app.get("/api/attackers", new AttackersHandler(reports));
+        app.get("/api/agents", ctx -> ctx.json(reports.agents()));
+        app.get("/api/stats", ctx -> ctx.json(reports.stats()));
+        app.get("/api/attackers", ctx -> ctx.json(reports.attackers()));
+        app.get("/api/version", ctx -> ctx.json(Map.of("server_version", serverVersion, "schema_versions", List.of(1, 2))));
 ```
 
 ### 6.3 Przyjmowanie raportu (`ReportHandler`)

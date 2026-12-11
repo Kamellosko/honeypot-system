@@ -4,16 +4,19 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.io.Writer;
 import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
+import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -121,6 +124,69 @@ public final class JsonlLog {
             }
         }
         return node;
+    }
+
+    public record Rewritten(long kept, long removed) {
+    }
+
+    // Rewrites the file keeping the records 'keep' accepts. Unreadable lines are kept as they are (never destroy what
+    // we cannot read), blank lines are dropped. Goes through a private temp file, fsync and an atomic rename, all under
+    // the append lock; any failure leaves the original untouched.
+    public Rewritten rewrite(Predicate<JsonNode> keep) {
+        synchronized (lock) {
+            if (!Files.exists(file)) {
+                return new Rewritten(0, 0);
+            }
+            Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
+            long kept = 0;
+            long removed = 0;
+            try {
+                try (BufferedReader r = Files.newBufferedReader(file, StandardCharsets.UTF_8);
+                     FileChannel ch = FileChannel.open(tmp, Set.of(StandardOpenOption.CREATE,
+                             StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE),
+                             PosixFilePermissions.asFileAttribute(
+                                     Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE)));
+                     Writer w = new BufferedWriter(Channels.newWriter(ch, StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = r.readLine()) != null) {
+                        if (line.isBlank()) {
+                            continue;
+                        }
+                        JsonNode n;
+                        try {
+                            n = mapper.readTree(line);
+                        } catch (IOException e) {
+                            n = null;
+                        }
+                        if (n == null || keep.test(n)) {
+                            w.write(line);
+                            w.write('\n');
+                            kept++;
+                        } else {
+                            removed++;
+                        }
+                    }
+                    w.flush();
+                    ch.force(true);
+                }
+                Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException e) {
+                deleteQuietly(tmp, e);
+                throw new UncheckedIOException(e);
+            } catch (RuntimeException e) {
+                deleteQuietly(tmp, e);
+                throw e;
+            }
+            return new Rewritten(kept, removed);
+        }
+    }
+
+    private static void deleteQuietly(Path tmp, Exception cause) {
+        try {
+            Files.deleteIfExists(tmp);
+        } catch (IOException x) {
+            cause.addSuppressed(x);
+        }
     }
 
     // Visits every record in the order they were written (oldest first), one
