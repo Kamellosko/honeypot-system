@@ -64,6 +64,19 @@ int main(void) {
   LOG(e, "Failed password for root from 2001:db8::1 port 22 ssh2");
   assert(!strcmp(e.src_ip, "2001:db8::1"));
 
+  /* filtr logu: istotne zostaja, szum i duplikaty Samby odpadaja */
+#define REL(s) hp_log_relevant((const unsigned char *)(s), strlen(s))
+  assert(REL("Nov 20 12:00:00 honey sshd[7]: Failed password for bob from 203.0.113.9 port 5 ssh2\n"));
+  assert(REL("Nov 20 12:00:00 honey sshd[7]: Accepted password for bob from 203.0.113.9 port 5 ssh2\n"));
+  assert(REL("Auth: [SMB2,(null)] user [W]\\[a] at [t] with [NTLMv2] status [NT_STATUS_WRONG_PASSWORD] workstation [X] remote host [ipv4:192.0.2.8:1] mapped to [W]\\[a].\n"));
+  assert(!REL("  check_ntlm_password:  Authentication for user [a] -> [a] FAILED with error NT_STATUS_WRONG_PASSWORD, authoritative=1\n"));
+  assert(!REL("  gensec_spnego_server_negTokenTarg_step: SPNEGO(ntlmssp) login failed: NT_STATUS_WRONG_PASSWORD\n"));
+  assert(!REL("Nov 20 12:00:00 honey CROND[1]: (root) CMD (run-parts /etc/cron.hourly)\n"));
+  assert(!REL("Nov 20 12:00:00 honey systemd[1]: Started Session 4 of User bob.\n"));
+  assert(REL("Nov 20 12:00:00 honey audisp-syslog: type=EXECVE msg=audit(1733215267.1:9): argc=2 a0=\"cat\"\n"));
+  assert(REL("Nov 20 12:00:00 honey sudo: bob : TTY=pts/0 ; PWD=/home/bob ; USER=root ; COMMAND=/bin/ls\n"));
+  assert(REL("Nov 20 12:00:00 honey sshd[7]: pam_unix(sshd:session): session opened for user bob(uid=1001) by (uid=0)\n"));
+  assert(REL("Nov 20 12:00:00 honey crontab[9]: (bob) REPLACE (bob)\n"));
   /* nazwa uzytkownika wygladajaca jak IP nie podmienia adresu klienta (takze loopback i adres admina) */
   LOG(e, "Failed password for invalid user 9.9.9.9 from 203.0.113.50 port 5000 ssh2");
   assert(!strcmp(e.user, "9.9.9.9") && !strcmp(e.src_ip, "203.0.113.50") && e.src_port == 5000);
