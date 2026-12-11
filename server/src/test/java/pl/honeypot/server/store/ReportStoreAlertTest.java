@@ -207,6 +207,35 @@ class ReportStoreAlertTest {
         assertTrue(notices.get(0).newLevel());   // back after a break: "NOWY POZIOM" again
     }
 
+    // Same IP attacks, its history is moved to 'minutes' ago, the server restarts, and the attack resumes.
+    private void resumeAfterSilenceOf(long minutes) throws Exception {
+        for (int i = 0; i < 5; i++) {
+            fail("203.0.113.9", "root");
+        }
+        String then = java.time.Instant.now().minusSeconds(minutes * 60)
+                .truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString();
+        Files.writeString(file, Files.readString(file).replaceAll("\"received_at\":\"[^\"]+\"", "\"received_at\":\"" + then + "\""));
+        notices.clear();
+        store = open();
+        for (int i = 0; i < 5; i++) {
+            fail("203.0.113.9", "root");
+        }
+    }
+
+    @Test
+    void silenceShorterThanThirtyMinutesDoesNotRearm() throws Exception {
+        resumeAfterSilenceOf(20);
+        assertEquals(1, notices.size());   // old failures left the 10 min window, so only the 5th new one alarms
+        assertFalse(notices.get(0).newLevel(), "level is still remembered after a short break");
+    }
+
+    @Test
+    void silenceLongerThanThirtyMinutesRearms() throws Exception {
+        resumeAfterSilenceOf(45);
+        assertEquals(1, notices.size());
+        assertTrue(notices.get(0).newLevel());
+    }
+
     @Test
     void noRearmWithoutSilence() throws Exception {
         for (int i = 0; i < 5; i++) {

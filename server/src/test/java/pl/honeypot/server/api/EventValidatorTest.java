@@ -96,6 +96,29 @@ class EventValidatorTest {
     }
 
     @Test
+    void portBoundaries() {
+        assertDoesNotThrow(() -> validate(event("{\"ip\":\"203.0.113.9\",\"port\":65535}", "null", "low")));
+        assertThrows(BadRequestResponse.class,
+                () -> validate(event("{\"ip\":\"203.0.113.9\",\"port\":65536}", "null", "low")));
+    }
+
+    @Test
+    void rejectsMalformedAddresses() {
+        for (String ip : new String[] {"256.1.1.1", "1.2.3", "1.2.3.4.5", "zz::1", ":::::", "example.com"}) {
+            assertThrows(BadRequestResponse.class,
+                    () -> validate(event("{\"ip\":\"" + ip + "\",\"port\":1}", "null", "low")), ip);
+        }
+    }
+
+    @Test
+    void passwordLengthLimitsAreInclusive() {
+        assertDoesNotThrow(() -> validate(attempt(",\"credential\":{\"password\":\"" + "x".repeat(1024) + "\"}")));
+        assertDoesNotThrow(() -> validate(attempt(",\"credential\":{\"password_base64\":\"" + "x".repeat(4096) + "\"}")));
+        assertThrows(BadRequestResponse.class,
+                () -> validate(attempt(",\"credential\":{\"password_base64\":\"" + "x".repeat(4097) + "\"}")));
+    }
+
+    @Test
     void rejectsMissingEvent() {
         assertThrows(BadRequestResponse.class, () -> EventValidator.validate(null));
     }
