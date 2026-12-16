@@ -69,6 +69,8 @@ nano server/alert.properties
   z sieci wabika, poza zakresem DHCP, np. `"192.168.56.20" "192.168.56.21" "192.168.56.35"`). Te dwa pola instalator **nie pyta**, a
   przykładowe `10.0.0.x` nie pasują do Twojej sieci. Klucz SSH, hasło konta-przynęty i hasła kont Samby zostaw puste: instalator zapyta o nie
   w terminalu (Enter = losowe hasło, wypisane na ekranie, **zapisz je na hoście**). Opis wszystkich pól: rozdział 6.1.
+  Opcjonalnie zmień `HP_FAKE_DB_HOST` (domyślnie `db-fin01`): o ten host wabik co kilka–kilkanaście minut pyta w sieci i ten sam host
+  jest w `.bash_history` przynęty. Do 15 znaków (litery, cyfry, myślnik), nazwa nie może należeć do prawdziwej maszyny. `HP_LAN_CHATTER="no"` wyłącza te zapytania.
 - W `alert.properties` ustaw `alert.smtp.host` (adres hosta, u nas `192.168.56.1`) i `alert.to=<login-na-hoscie>@localhost`.
   Bez tego pliku alarmy e-mail są **po cichu wyłączone**, a zostawione `<...>` z przykładu przerywa instalację z komunikatem.
 

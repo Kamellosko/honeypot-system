@@ -172,4 +172,17 @@ class ReportStoreReconTest {
         assertEquals(3, all.size());
         assertEquals(at(5), all.get(2).lastSeen());
     }
+
+    // Windows opening the "Network" folder reads the WS-Discovery description on 5357, then tries 445 and 139.
+    @Test
+    void windowsBrowsingTheNetworkFolderIsNotAPortScan() throws Exception {
+        for (int port : new int[] {5357, 445, 139}) {
+            add(0, "tcp_connection", ",\"connection\":{\"peer\":{\"ip\":\"" + IP + "\"},\"local_port\":" + port + "}");
+        }
+        AttackerView a = only();
+        assertEquals("contact", a.threat());
+        assertEquals(3, a.connections());
+        add(0, "tcp_connection", ",\"connection\":{\"peer\":{\"ip\":\"" + IP + "\"},\"local_port\":22}");
+        assertEquals("fast_enum", only().threat());
+    }
 }

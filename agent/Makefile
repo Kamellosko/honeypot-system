@@ -80,6 +80,7 @@ check: $(addprefix build/,$(addsuffix _test,$(TESTS))) build/honeypot build/http
 	@sh ../scripts/tests/pam_wire_test.sh
 	@sh ../scripts/tests/sync_events_test.sh
 	@sh ../scripts/tests/loopback_guard_test.sh
+	@sh ../scripts/tests/lan_chatter_test.sh
 	@build/wipe_test
 	@build/connection_poll_test
 	@build/report_id_test

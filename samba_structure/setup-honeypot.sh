@@ -302,7 +302,10 @@ if command -v firewall-cmd >/dev/null 2>&1; then
   SSHP="$(sshd -T 2>/dev/null | awk '/^port /{print $2; exit}')"; SSHP="${SSHP:-22}"
   firewall-cmd --permanent --zone="$ZONE" --add-service=samba >/dev/null
   firewall-cmd --permanent --zone="$ZONE" --add-port="$SSHP/tcp" >/dev/null
-  [ "${HP_ENABLE_WSDD:-no}" = "yes" ] && firewall-cmd --permanent --zone="$ZONE" --add-port=3702/udp >/dev/null || true
+  # wsdd: 3702/udp to ogloszenia, 5357/tcp to opis serwera, ktory Windows pobiera, zanim pokaze go w "Sieci"
+  if [ "${HP_ENABLE_WSDD:-no}" = "yes" ]; then
+    firewall-cmd --permanent --zone="$ZONE" --add-port=3702/udp --add-port=5357/tcp >/dev/null || true
+  fi
   for s in $(firewall-cmd --permanent --zone="$ZONE" --list-services); do
     case "$s" in ssh|samba|dhcpv6-client) ;; *) firewall-cmd --permanent --zone="$ZONE" --remove-service="$s" >/dev/null ;; esac
   done
@@ -328,6 +331,10 @@ echo ">> [3] Start usług Samby (+ wsdd)"
 systemctl enable smb nmb
 systemctl restart smb nmb
 [ "${HP_ENABLE_WSDD:-no}" = "yes" ] && (systemctl enable --now wsdd 2>/dev/null || echo "   (uruchom wsdd ręcznie po instalacji pakietu)")
+
+echo ">> [8] Ruch w sieci (zapytania o ${HP_FAKE_DB_HOST:-?})"
+HP_LAN_CHATTER="${HP_LAN_CHATTER:-yes}" HP_FAKE_DB_HOST="${HP_FAKE_DB_HOST:-}" "$HERE/../scripts/setup-lan-chatter.sh" \
+  || echo "   UWAGA: ruch w sieci nie został włączony" >&2
 
 echo
 echo "GOTOWE. Następnie (osobno, zgodnie z ustaleniami):"

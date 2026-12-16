@@ -48,7 +48,7 @@ i nadaje poziom:
 | `bait` | próba na konto-przynętę albo odczyt okruszka | atakujący znalazł przynętę |
 | `spray` | ≥ 4 różne konta z tego IP w 60 min (wielkość liter bez znaczenia) | password spraying; Windows sam z siebie próbuje zwykle 2 kont |
 | `brute_force` | ≥ 5 nieudanych logowań z tego IP w 10 min | zgadywanie haseł |
-| `fast_enum` | ≥ 3 różne porty lokalne dotknięte przez to IP w 60 s albo `net.scan` od agenta (TCP/UDP: 10 portów w 10 s lub 5 w 60 min) | skan portów (Windows rusza tylko 445/139, więc nie wpada) |
+| `fast_enum` | ≥ 3 różne porty lokalne dotknięte przez to IP w 60 s (bez 5357, który Windows czyta sam z siebie) albo `net.scan` od agenta (TCP/UDP: 10 portów w 10 s lub 5 w 60 min) | skan portów (Windows rusza tylko 445/139, więc nie wpada) |
 | `suspicious` | ≥ 1 nieudane logowanie (poniżej progu), nieistniejące konto, sonda SSH, zapytanie NetBIOS wprost do honeypota albo anonimowa sesja SMB | warte oka |
 | `contact` | tylko połączenie lub ping, zero powyższych | szum / wczesny kontakt |
 

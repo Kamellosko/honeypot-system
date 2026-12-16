@@ -73,10 +73,11 @@ static int group_ip(const char *s) {
   return inet_pton(AF_INET6, s, b) == 1 && b[0] == 0xff;
 }
 
-/* Spozniona odpowiedz uslugi, o ktora pytal sam honeypot (DNS, DHCP, NTP, SSDP, WSD, mDNS, LLMNR), na port efemeryczny. */
+/* Spozniona odpowiedz uslugi, o ktora pytal sam honeypot (DNS, DHCP, NTP, NetBIOS, SSDP, WSD, mDNS, LLMNR), na port
+   efemeryczny. */
 static int late_reply(int sport, int dport) {
-  return dport >= 32768 && (sport == 53 || sport == 67 || sport == 123 || sport == 1900 || sport == 3702 ||
-                            sport == 5353 || sport == 5355);
+  return dport >= 32768 && (sport == 53 || sport == 67 || sport == 123 || sport == 137 || sport == 1900 ||
+                            sport == 3702 || sport == 5353 || sport == 5355);
 }
 
 static int port_of(const unsigned char *v, size_t n) {

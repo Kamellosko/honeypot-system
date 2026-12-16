@@ -45,6 +45,9 @@ public final class ReportStore {
     private static final Duration REARM_AFTER = Duration.ofMinutes(30);
     private static final Duration ENUM_WINDOW = Duration.ofSeconds(60);
     private static final int PORT_SCAN_THRESHOLD = 3;       // distinct local ports from one IP = scan
+    // WS-Discovery description (wsdd). Windows reads it just by showing the "Network" folder, next to 445 and 139,
+    // so it is a connection like any other but does not count towards a scan.
+    private static final int WSD_PORT = 5357;
 
     public record InsertResult(long eventId, boolean duplicate, boolean rejected, boolean ignored) {
     }
@@ -620,7 +623,7 @@ public final class ReportStore {
         } else {
             s.connections++;
             reach(s, Stage.CONTACT, at);
-            if (localPort != null) {
+            if (localPort != null && localPort != WSD_PORT) {
                 s.portTimes.put(localPort, at);
                 s.portTimes.values().removeIf(t -> t.isBefore(at.minus(ENUM_WINDOW)));
                 if (s.portTimes.size() >= PORT_SCAN_THRESHOLD) {

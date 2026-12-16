@@ -145,6 +145,7 @@ static void udp_noise(void) {
     udp(l, sizeof(l), "ff:ff:ff:ff:ff:ff:08:00:27:00:00:02:08:00", "10.0.0.255", 138, 138 + i);     assert(feed(t, l, now, &h) == 1);
     udp(l, sizeof(l), OWN_MAC, "10.0.0.2", 53, 40000 + i);  assert(feed(t, l, now, &h) == 1);
     udp(l, sizeof(l), OWN_MAC, "10.0.0.2", 123, 41000 + i); assert(feed(t, l, now, &h) == 1);
+    udp(l, sizeof(l), OWN_MAC, "10.0.0.2", 137, 42000 + i); assert(feed(t, l, now, &h) == 1);  /* odpowiedz na nmblookup */
   }
   /* sam port zrodlowy 53 nie ukrywa skanu zwyklych portow */
   int r = 0;

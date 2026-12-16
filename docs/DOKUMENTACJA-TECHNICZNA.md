@@ -123,7 +123,7 @@ Wdrożenie jest **jednomaszynowe**: Samba, agent, kolektor i dashboard działaj�
 | `server/config/server.properties` | konfiguracja deweloperska |
 | `server/scripts/gen-certs.sh` | lokalne CA i certyfikat serwera, keystore PKCS12 |
 | `dashboard/` | `index.html`, `app.js`, `style.css` (statyczne, serwowane przez kolektor) |
-| `scripts/` | `install-all.sh`, `doctor.sh`, instalatory usług, `setup-realism.sh`, `setup-mail-host.sh`, `sync-events.sh` |
+| `scripts/` | `install-all.sh`, `doctor.sh`, instalatory usług, `setup-realism.sh`, `setup-lan-chatter.sh`, `setup-mail-host.sh`, `sync-events.sh` |
 | `samba_structure/` | **obowiązująca** persona „Dział Finansów": `honeypot.conf.example`, `setup-honeypot.sh` |
 | `docs/` | dokumentacja (ten plik, instrukcja wdrożenia, opisy historyczne, PDF) |
 
@@ -797,7 +797,7 @@ MAC jest widoczny tylko w obrębie jednej sieci L2; dla klienta zza routera jest
   1024 źródeł, wypieranie najstarszego); po 10 portach w 10 s powstaje jedno `net.scan`, a źródło jest wyciszane do końca okna
   (`hp_scan_ack` po udanym zapisie raportu, więc nieudany zapis jest ponawiany). Drugi próg łapie powolny skan: 5 różnych portów w godzinie (bez pakietów ACK/RST, które zostają po zamkniętych połączeniach).
   Szybki skan zgłoszony raz nie daje drugiego raportu jako powolny. Krótka seria 5–9 portów zostanie zgłoszona dopiero z następnym pakietem po 10 s.
-  UDP liczy się tylko, gdy pakiet jest wysłany wprost do maszyny. Nie liczą się rozgłoszenia i multicast (Windows) ani odpowiedzi z portów DNS/NTP/mDNS itp. na port ≥ 32768.
+  UDP liczy się tylko, gdy pakiet jest wysłany wprost do maszyny. Nie liczą się rozgłoszenia i multicast (Windows) ani odpowiedzi z portów DNS/NTP/mDNS/NetBIOS itp. na port ≥ 32768.
   Linie ze znacznikiem `HP-NBNS` (137/udp) i `HP-PING` (ICMP) z reguł zapory dają `net.nbns_query` i `net.ping`, najwyżej raz na godzinę na źródło.
   Skan `nmap -sn` z tej samej podsieci używa tylko ARP i **nie jest wykrywany**. Pozostałe linie jądra z `SRC=`/`DST=`/`PROTO=` są konsumowane i nie liczą się do skanu, żeby
   `--set-log-denied=all` nie zalewał serwera raportami. Skutek uboczny: pojedyncze odrzucone pakiety poniżej progu nie zostawiają śladu. Wpięcie hooka w PAM robi `scripts/hp-pam-wire` (kopia z bieżącego pliku, weryfikacja przed
@@ -2006,9 +2006,13 @@ mk "$BASE/Archiwum/IT/README.txt" 240 "root:$HP_SMB_GROUP" 'Skrypty kopii zapaso
   baner przed logowaniem, MOTD z notką działu IT; `svc-admin` tylko kluczem. Linie `Failed password` / `Accepted ...` trafiają do `/var/log/secure`, który agent czyta.
 - **auditd:** reguły `execve` dla `auid>=1000` (klucz `hp_cmd`), plugin `syslog` przekazuje je do `/var/log/messages` (best-effort). Pozwala to zobaczyć komendy wykonywane przez
   `backup_srv`, który ma prawdziwą powłokę.
-- **Firewall:** tylko `ssh` (port odczytany z `sshd -T`) i `samba` (+ `3702/udp` dla `wsdd`), pozostałe usługi usuwane ze strefy.
+- **Firewall:** tylko `ssh` (port odczytany z `sshd -T`) i `samba` (+ `3702/udp` i `5357/tcp` dla `wsdd`), pozostałe usługi usuwane ze strefy.
 - **SELinux:** `samba_share_t` na `/srv/samba`, `samba_export_all_rw/ro`, jawna etykieta `var_log_t` dla `audit.log`, żeby `rsyslog` mógł pisać do katalogu Samby.
-- **WS-Discovery (`wsdd`):** wabik jest widoczny w „Sieci" Windows; szum Windows (np. porty 3702, 445, 139) nie może być liczony jako skan, stąd próg `fast_enum` na różnych portach.
+- **WS-Discovery (`wsdd`):** wabik jest widoczny w „Sieci" Windows; szum Windows (np. porty 3702, 445, 139) nie może być liczony jako skan, stąd próg `fast_enum` na różnych portach. Port 5357 (opis serwera,
+  który Windows pobiera przy otwarciu „Sieci") jest zwykłym połączeniem, ale nie liczy się do progu 3 portów.
+- **Ruch w sieci** (`scripts/setup-lan-chatter.sh`, `HP_LAN_CHATTER`): timer `db-check.timer` pyta rozgłoszeniem NetBIOS (`nmblookup`) o host z `HP_FAKE_DB_HOST`,
+  w dni robocze 8–15 co 4–20 min, poza tym co ok. 2 godziny. To ten sam host co w `.bash_history` konta `backup_srv`; nie może istnieć w sieci.
+  Odpowiedzi z portu 137 na port ≥ 32768 agent pomija, żeby odpowiadający host nie wyglądał na skanera.
 
 ### 9.5 „Oznaki życia"
 
