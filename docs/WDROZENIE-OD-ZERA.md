@@ -401,7 +401,7 @@ w izolowanej sieci, a własne wpisy rozpoznajesz po adresie hosta (`192.168.56.1
 
 ## 10a. Alarmy e-mail
 
-Gdy adres wejdzie na poziom SKANER (`fast_enum`), BRUTE FORCE, PRZYNĘTA (próba logowania na `backup_srv` albo odczyt
+Gdy adres wejdzie na poziom SKANER (`fast_enum`), BRUTE FORCE, SPRAYING (`spray`), PRZYNĘTA (próba logowania na `backup_srv` albo odczyt
 pliku-przynęty) lub POTWIERDZONY, serwer wysyła mail **od razu** („[NOWY INCYDENT]"). Dalsze zdarzenia z tego adresu idą w jednym
 mailu „Aktualizacja" najwcześniej po `alert.cooldown_minutes` (domyślnie 10 min); wyższy poziom wysyła nowy alarm od razu, bez czekania.
 Osobny mail przychodzi też, gdy **agent milczy** dłużej niż `alert.agent_silence_minutes` (domyślnie 5 min), i drugi, gdy wróci. Adresy z pojedynczymi nieudanymi logowaniami, sondami i nieistniejącymi kontami

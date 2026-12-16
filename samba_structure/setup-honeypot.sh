@@ -141,7 +141,7 @@ cat > /etc/samba/smb.conf <<EOF
    map to guest = Never
    log file = /var/log/samba/log.%m
    max log size = 5000
-   log level = 1 auth:3 auth_audit:3
+   log level = 1 auth:3 auth_audit:5
    load printers = no
    printing = bsd
    printcap name = /dev/null
@@ -308,6 +308,19 @@ if command -v firewall-cmd >/dev/null 2>&1; then
   done
   # logowanie odrzuconych pakietow do dziennika jadra (/var/log/messages): agent liczy z nich skany portow (net.scan)
   firewall-cmd --set-log-denied=all >/dev/null
+  # Ruch przepuszczany, ale zapisywany (agent: net.nbns_query, net.ping). Reguly tylko loguja, niczego nie blokuja.
+  # NBNS tylko na adresy tej maszyny, bez rozgloszen Windows: po zmianie IP uruchom skrypt ponownie.
+  firewall-cmd --permanent --zone="$ZONE" --list-rich-rules | while IFS= read -r rule; do
+    case "$rule" in *HP-NBNS*|*HP-PING*) firewall-cmd --permanent --zone="$ZONE" --remove-rich-rule="$rule" >/dev/null ;; esac
+  done
+  for ip in $(ip -4 -o addr show scope global | awk '{ split($4, a, "/"); print a[1] }'); do
+    firewall-cmd --permanent --zone="$ZONE" --add-rich-rule="rule family=\"ipv4\" destination address=\"$ip\" port port=\"137\" protocol=\"udp\" log prefix=\"HP-NBNS \" level=\"info\" limit value=\"60/m\" accept" >/dev/null \
+      || echo "   UWAGA: brak reguly HP-NBNS dla $ip (zapytania NetBIOS nie beda wykrywane)" >&2
+  done
+  for icmp in echo-request timestamp-request; do
+    firewall-cmd --permanent --zone="$ZONE" --add-rich-rule="rule family=\"ipv4\" icmp-type name=\"$icmp\" log prefix=\"HP-PING \" level=\"info\" limit value=\"60/m\" accept" >/dev/null \
+      || echo "   UWAGA: brak reguly HP-PING dla $icmp (pingi nie beda wykrywane)" >&2
+  done
   firewall-cmd --reload >/dev/null
 fi
 

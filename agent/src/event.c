@@ -37,6 +37,34 @@ static int is_probe(const unsigned char *c, size_t n) {
          has(c, n, "banner exchange: Connection from") || has(c, n, "kex_exchange_identification:");
 }
 
+/* sshd bez [preauth] i bez nazwy konta: "... sshd[N]: Connection closed by IP port N". Klient rozlaczyl sie przed
+   wymiana kluczy, np. nmap -sV po odebraniu banera; to jedyna linia z jego adresem. Znacznik musi byc 5. polem, a adres
+   stac zaraz po "by", wiec nie da sie jej podrobic nazwa konta. Gdy e != NULL, wypelnia adres i port. */
+static int parse_preauth_close(const unsigned char *l, size_t n, struct hp_event *e) {
+  char line[256], tag[32], verb[8], ip[INET6_ADDRSTRLEN], extra[2];
+  unsigned char probe[sizeof(struct in6_addr)];
+  int port = 0;
+  if (n >= sizeof(line)) return 0;
+  memcpy(line, l, n);
+  line[n] = 0;
+  if (sscanf(line, "%*s %*s %*s %*s %31s Connection %7s by %45s port %5d %1s", tag, verb, ip, &port, extra) != 4) return 0;
+  if (strncmp(tag, "sshd[", 5) && strncmp(tag, "sshd-session[", 13)) return 0;
+  if (strcmp(verb, "closed") && strcmp(verb, "reset")) return 0;
+  if (inet_pton(AF_INET, ip, probe) != 1 && inet_pton(AF_INET6, ip, probe) != 1) return 0;
+  if (e) {
+    snprintf(e->src_ip, sizeof(e->src_ip), "%s", ip);
+    if (port > 0 && port <= 65535) e->src_port = port;
+  }
+  return 1;
+}
+
+static int is_preauth_close(const unsigned char *c, size_t n) { return parse_preauth_close(c, n, NULL); }
+
+/* Samba (auth_audit:5): udana sesja bez konta, np. enum4linux albo smbclient -N. */
+static int is_anonymous(const unsigned char *c, size_t n) {
+  return has(c, n, "Auth: [") && has(c, n, "status [NT_STATUS_OK]") && has(c, n, "became [NT AUTHORITY]\\[ANONYMOUS LOGON]");
+}
+
 static void copy_user(struct hp_event *e, const unsigned char *s, size_t n);
 
 /* Ostry dekoder base64 (alfabet standardowy, dlugosc % 4 == 0, '=' tylko na koncu); pusty napis to pusty wynik. */
@@ -121,13 +149,14 @@ static const unsigned char *first_line(const unsigned char *c, size_t n, int (*p
                                        size_t *len);
 
 const char *hp_classify(const char *operation, const unsigned char *content, size_t size) {
-  size_t pam_len;
-  if (first_line(content, size, is_pam, &pam_len)) return "authentication_attempt";
+  size_t found_len;
+  if (first_line(content, size, is_pam, &found_len)) return "authentication_attempt";
   if (is_failure(content, size)) return "authentication_failure";
+  if (first_line(content, size, is_anonymous, &found_len)) return "anonymous_session";
   if (is_success(content, size)) return "authentication_success";
   if (is_denied(content, size)) return "access_denied";
   if (is_invalid_user(content, size)) return "invalid_user";
-  if (is_probe(content, size)) return "service_probe";
+  if (is_probe(content, size) || first_line(content, size, is_preauth_close, &found_len)) return "service_probe";
   if (has(content, size, "smbd_audit")) return "samba_audit";
   if (operation && !strcmp(operation, "heartbeat")) return "heartbeat";
   return "unknown";
@@ -288,8 +317,14 @@ void hp_event_from_log(struct hp_event *e, const char *source, const char *opera
     e->service = "ssh";
     line = first_line(content, size, is_probe, &len);
     if (line) parse_from(e, line, len);
+    else if ((line = first_line(content, size, is_preauth_close, &len))) parse_preauth_close(line, len, e);
     return;
   }
+  if (!strcmp(cls, "anonymous_session")) {
+    set(e, "authentication", "auth.anonymous", "medium");
+    e->outcome = "success";
+    line = first_line(content, size, is_anonymous, &len);
+  } else
   if (!strcmp(cls, "access_denied")) {
     set(e, "authentication", "auth.denied", "medium");
     e->outcome = "failure";
@@ -342,9 +377,11 @@ void hp_event_scan(struct hp_event *e, const struct hp_scan_hit *hit) {
   memset(e, 0, sizeof(*e));
   e->src_port = e->dst_port = -1;
   e->outcome = "unknown";
-  set(e, "network", "net.scan", "medium");
   snprintf(e->src_ip, sizeof(e->src_ip), "%s", hit->src_ip);
   snprintf(e->dst_ip, sizeof(e->dst_ip), "%s", hit->dst_ip);
+  if (hit->kind && !strcmp(hit->kind, "nbns")) { set(e, "network", "net.nbns_query", "low"); return; }
+  if (hit->kind && !strcmp(hit->kind, "ping")) { set(e, "network", "net.ping", "info"); return; }
+  set(e, "network", "net.scan", "medium");
   e->scan_ports = hit->ports;
   e->scan_kind = hit->kind;
   e->scan_window = hit->window_seconds;

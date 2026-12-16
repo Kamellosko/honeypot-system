@@ -248,3 +248,10 @@ button.ip {
   text-underline-offset: 2px;
 }
 button.ip:hover { color: var(--fg); }
+
+/* attack timeline under an attacker row */
+button.stages { padding: 0 6px; font-size: inherit; }
+tr.timeline ol { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 0; padding: 4px 0; list-style: none; }
+tr.timeline li { color: var(--fg4); }
+tr.timeline li.reached { color: var(--fg); }
+tr.timeline li + li::before { content: "→ "; color: var(--fg4); }

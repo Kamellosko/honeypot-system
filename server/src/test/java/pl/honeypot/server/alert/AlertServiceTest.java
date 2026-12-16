@@ -50,7 +50,7 @@ class AlertServiceTest {
 
     private static AlertNotice notice(String ip, String threat, boolean newLevel, String type, String service, String user) {
         AttackerView v = new AttackerView(ip, null, threat, "2026-11-26T09:58:00Z", "2026-11-26T10:00:00Z",
-                0, 41, 41, 5, 5, 0, false, false, "append", false, 0, false, null);
+                0, 41, 41, 5, 5, 0, false, false, "append", false, 0, false, null, 0, false, false, java.util.Map.of());
         return new AlertNotice("fs-finanse", v, "5+ nieudanych logowań w 10 min", newLevel,
                 type == null ? null : new AlertNotice.Recent("2026-11-26T10:00:30Z", type, service, user, 49282));
     }
@@ -220,7 +220,7 @@ class AlertServiceTest {
     void mailShowsIpAndRecentEvents() throws Exception {
         AlertService s = service();
         AttackerView v = new AttackerView("192.168.56.101", "08:00:27:89:06:48", "brute_force", "2026-11-26T09:58:00Z",
-                "2026-11-26T10:00:00Z", 3, 41, 41, 5, 5, 0, false, false, "append", true, 2, false, null);
+                "2026-11-26T10:00:00Z", 3, 41, 41, 5, 5, 0, false, false, "append", true, 2, false, null, 0, false, false, java.util.Map.of());
         s.activity(new AlertNotice("fs-finanse", v, "5+ nieudanych logowań w 10 min", true,
                 new AlertNotice.Recent("2026-11-26T10:00:30Z", "auth.failure", "ssh", "root", 49282)));
         s.activity(new AlertNotice("fs-finanse", v, "5+ nieudanych logowań w 10 min", false,
