@@ -65,4 +65,15 @@ printf '%s\n' "$out" | grep -q "$(printf '\033')" && fail "kolory mimo braku ter
 n=$(printf '%s\n' "$out" | grep -c '^\[FAIL\]')
 has "FAIL=$n"
 
+# Samba 4.24: testparm -s nie wypisuje "log level"; wtedy decyduje smb.conf (OK z auth_audit, FAIL bez).
+printf '#!/bin/sh\nprintf "[global]\\n\\tworkgroup = FIRMA\\n"\n' > "$TMP/bin/testparm"
+run_samba() {
+  PATH="$TMP/bin:$PATH" HP_ETC_SYSMON="$TMP/etc" HP_DATA_DIR="$TMP/data" HP_CA_ANCHORS="$TMP/anchors" \
+    HP_SMB_CONF="$TMP/smb.conf" HP_AGENT_ID=fs-test timeout 30 bash "$SCRIPT" 2>&1 | grep 'Samba'
+}
+printf '[global]\n   log level = 1 auth:3 auth_audit:5\n' > "$TMP/smb.conf"
+out=$(run_samba); has '[ OK ] Samba: log level zawiera auth_audit'
+printf '[global]\n   log level = 1\n' > "$TMP/smb.conf"
+out=$(run_samba); has '[FAIL] Samba: brak auth_audit'
+
 echo "PASS doctor"

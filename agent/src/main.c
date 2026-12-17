@@ -63,6 +63,12 @@ static int add_sources(struct hp_monitor *monitor, struct hp_store *store,
   return 0;
 }
 
+/* Co ile sekund szukamy nowych zrodel (np. log.<ip> Samby tworzony przy pierwszym polaczeniu z nowego adresu). Nowy plik
+   jest czytany od poczatku, wiec to tylko opoznienie zdarzenia, nie utrata; po bledzie czekamy dluzej (60 s). */
+#ifndef HP_REFRESH_SECONDS
+#define HP_REFRESH_SECONDS 5
+#endif
+
 int hp_run(const char *id, const char *ip, unsigned short port) {
   struct hp_store store;
   struct hp_monitor monitor;
@@ -90,7 +96,7 @@ int hp_run(const char *id, const char *ip, unsigned short port) {
     curl_global_cleanup();
     return 1;
   }
-  time_t next_refresh = time(NULL) + 60;
+  time_t next_refresh = time(NULL) + HP_REFRESH_SECONDS;
   double heartbeat_deadline = 0;
   int gap_pending = 0;
   int result = 0;
@@ -155,7 +161,7 @@ int hp_run(const char *id, const char *ip, unsigned short port) {
         hp_sources_free(&sources);
         sources = updated;
       } else hp_sources_free(&updated);
-      next_refresh = time(NULL) + 60;
+      next_refresh = time(NULL) + HP_REFRESH_SECONDS;
     }
   }
   pthread_join(sender, NULL);

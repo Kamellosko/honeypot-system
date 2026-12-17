@@ -30,7 +30,7 @@ localectl set-locale "LANG=$HP_LOCALE" 2>/dev/null || true
 
 echo ">> Pakiety"
 dnf install -y samba samba-common policycoreutils-python-utils \
-               audit openssh-server rsyslog util-linux
+               audit openssh-server rsyslog util-linux firewalld
 if [ "${HP_ENABLE_WSDD:-no}" = "yes" ]; then
   dnf install -y wsdd 2>/dev/null || echo "   (wsdd niedostępny — włącz EPEL: dnf install -y epel-release, potem wsdd)"
 fi

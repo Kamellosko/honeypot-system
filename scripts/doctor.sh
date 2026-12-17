@@ -138,9 +138,12 @@ check_alerts() {
 
 check_samba() {
   local line=''
-  if have testparm; then line=$(testparm -s 2>/dev/null | grep -i '^[[:space:]]*log level')
-  elif [ -r "$SMB_CONF" ]; then line=$(grep -i '^[[:space:]]*log level' "$SMB_CONF")
-  else warn "Samba log level: brak testparm i $SMB_CONF" "pominięto"; return; fi
+  have testparm && line=$(testparm -s 2>/dev/null | grep -i '^[[:space:]]*log level')
+  # Samba 4.24: testparm -s nie wypisuje "log level" (smbd ma go mimo to), wiec gdy testparm milczy, czytamy plik.
+  [ -z "$line" ] && [ -r "$SMB_CONF" ] && line=$(grep -i '^[[:space:]]*log level' "$SMB_CONF")
+  if [ -z "$line" ] && ! have testparm && [ ! -r "$SMB_CONF" ]; then
+    warn "Samba log level: brak testparm i $SMB_CONF" "pominięto"; return
+  fi
   if printf '%s' "$line" | grep -q 'auth_audit'; then ok "Samba: log level zawiera auth_audit"
   else fail "Samba: brak auth_audit w log level (nieudane logowania nie będą zgłaszane)" "w [global] smb.conf: log level = 1 auth:3 auth_audit:5; potem: sudo systemctl restart smb"; fi
 }

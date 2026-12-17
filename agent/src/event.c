@@ -11,30 +11,85 @@ static int has(const unsigned char *c, size_t n, const char *needle) {
   return c && memmem(c, n, needle, strlen(needle)) != NULL;
 }
 
+/* Zrodlo linii musi byc znane, nie wystarcza tekst gdziekolwiek: nazwe konta, polecenie sudo albo nazwe pliku
+   wpisuje atakujacy i trafia do dziennika w tej samej linii. Znacznik programu stoi w 5. polu naglowka syslog
+   (albo w 1., gdy naglowka nie ma), a tresc komunikatu zaczyna sie zaraz po nim; tego atakujacy nie kontroluje. */
+static const unsigned char *nth_token(const unsigned char *c, size_t n, int idx, size_t *len) {
+  size_t i = 0;
+  for (int k = 0;; k++) {
+    while (i < n && (c[i] == ' ' || c[i] == '\t' || c[i] == '\r')) i++;
+    size_t start = i;
+    while (i < n && c[i] != ' ' && c[i] != '\t' && c[i] != '\r') i++;
+    if (i == start) return NULL;
+    if (k == idx) { *len = i - start; return c + start; }
+  }
+}
+
+static int starts(const unsigned char *c, size_t n, const char *prefix) {
+  size_t l = strlen(prefix);
+  return n >= l && !memcmp(c, prefix, l);
+}
+
+static int tag_is(const unsigned char *c, size_t n, int idx, const char *prefix) {
+  size_t tl;
+  const unsigned char *t = nth_token(c, n, idx, &tl);
+  return t && starts(t, tl, prefix);
+}
+
+/* Linia programu o znaczniku zaczynajacym sie od prefix (np. "smbd_audit["). */
+static int from_program(const unsigned char *c, size_t n, const char *prefix) {
+  return tag_is(c, n, 4, prefix) || tag_is(c, n, 0, prefix);
+}
+
+static int is_sshd(const unsigned char *c, size_t n, int idx) {
+  return tag_is(c, n, idx, "sshd[") || tag_is(c, n, idx, "sshd-session[") || tag_is(c, n, idx, "sshd:");
+}
+
+/* Komunikat sshd (tekst po znaczniku) zaczyna sie od text. Linia bez naglowka i znacznika musi sama zaczynac sie od text. */
+static int ssh_says(const unsigned char *c, size_t n, const char *text) {
+  for (int idx = 4; idx >= 0; idx -= 4) {
+    if (!is_sshd(c, n, idx)) continue;
+    size_t tl;
+    const unsigned char *t = nth_token(c, n, idx, &tl);
+    const unsigned char *m = t + tl;
+    while (m < c + n && *m == ' ') m++;
+    return starts(m, (size_t)(c + n - m), text);
+  }
+  return starts(c, n, text);
+}
+
+/* Samba (log level auth:3): kanoniczna linia to "Auth: [SMB2,...] user [...] ... status [NT_STATUS_x] ...", od poczatku linii. */
+static int smb_auth(const unsigned char *c, size_t n) {
+  while (n && (*c == ' ' || *c == '\t')) { c++; n--; }
+  return starts(c, n, "Auth: [");
+}
+
 static int is_failure(const unsigned char *c, size_t n) {
-  return has(c, n, "Failed password") || has(c, n, "NT_STATUS_LOGON_FAILURE") ||
-         has(c, n, "NT_STATUS_WRONG_PASSWORD") || has(c, n, "NT_STATUS_NO_SUCH_USER");
+  return ssh_says(c, n, "Failed password for ") ||
+         (smb_auth(c, n) && (has(c, n, "NT_STATUS_LOGON_FAILURE") || has(c, n, "NT_STATUS_WRONG_PASSWORD") ||
+                             has(c, n, "NT_STATUS_NO_SUCH_USER")));
 }
 
 static int is_success(const unsigned char *c, size_t n) {
-  return has(c, n, "status [NT_STATUS_OK]") || has(c, n, "Accepted password") ||
-         has(c, n, "Accepted publickey");
+  return ssh_says(c, n, "Accepted password for ") || ssh_says(c, n, "Accepted publickey for ") ||
+         (smb_auth(c, n) && has(c, n, "status [NT_STATUS_OK]"));
 }
 
 /* Samba odmowila dostepu (np. konto bez prawa do udzialu, gosc odrzucony); linie full_audit maja wlasny typ. */
 static int is_denied(const unsigned char *c, size_t n) {
-  return has(c, n, "NT_STATUS_ACCESS_DENIED") && !has(c, n, "smbd_audit");
+  return smb_auth(c, n) && has(c, n, "NT_STATUS_ACCESS_DENIED");
 }
 
 /* sshd: "Invalid user NAME from IP port N" (sama proba nieistniejacego konta, bez hasla albo przed nim). */
 static int is_invalid_user(const unsigned char *c, size_t n) {
-  return has(c, n, "Invalid user ") && has(c, n, " from ");
+  return ssh_says(c, n, "Invalid user ") && has(c, n, " from ");
 }
 
 /* sshd: polaczenie bez poprawnego banera SSH, typowy slad skanera wersji (nmap -sV) albo sondy portu. */
 static int is_probe(const unsigned char *c, size_t n) {
-  return has(c, n, "Did not receive identification string from") ||
-         has(c, n, "banner exchange: Connection from") || has(c, n, "kex_exchange_identification:");
+  return ssh_says(c, n, "Did not receive identification string from") ||
+         ssh_says(c, n, "banner exchange: Connection from") || ssh_says(c, n, "kex_exchange_identification:") ||
+         ssh_says(c, n, "error: kex_exchange_identification:");
 }
 
 /* sshd bez [preauth] i bez nazwy konta: "... sshd[N]: Connection closed by IP port N". Klient rozlaczyl sie przed
@@ -62,7 +117,9 @@ static int is_preauth_close(const unsigned char *c, size_t n) { return parse_pre
 
 /* Samba (auth_audit:5): udana sesja bez konta, np. enum4linux albo smbclient -N. */
 static int is_anonymous(const unsigned char *c, size_t n) {
-  return has(c, n, "Auth: [") && has(c, n, "status [NT_STATUS_OK]") && has(c, n, "became [NT AUTHORITY]\\[ANONYMOUS LOGON]");
+  /* Starsza Samba: "became [NT AUTHORITY]\[ANONYMOUS LOGON]"; 4.24: "became [HOST]\[nobody]", ale nadal user []\[] bez konta. */
+  return smb_auth(c, n) && has(c, n, "status [NT_STATUS_OK]") &&
+         (has(c, n, "became [NT AUTHORITY]\\[ANONYMOUS LOGON]") || has(c, n, " user []\\[] "));
 }
 
 static void copy_user(struct hp_event *e, const unsigned char *s, size_t n);
@@ -147,17 +204,18 @@ static int is_pam(const unsigned char *c, size_t n) { return parse_pam(c, n, NUL
 
 static const unsigned char *first_line(const unsigned char *c, size_t n, int (*pred)(const unsigned char *, size_t),
                                        size_t *len);
+static int is_audit(const unsigned char *c, size_t n);
 
 const char *hp_classify(const char *operation, const unsigned char *content, size_t size) {
   size_t found_len;
   if (first_line(content, size, is_pam, &found_len)) return "authentication_attempt";
-  if (is_failure(content, size)) return "authentication_failure";
+  if (first_line(content, size, is_failure, &found_len)) return "authentication_failure";
   if (first_line(content, size, is_anonymous, &found_len)) return "anonymous_session";
-  if (is_success(content, size)) return "authentication_success";
-  if (is_denied(content, size)) return "access_denied";
-  if (is_invalid_user(content, size)) return "invalid_user";
-  if (is_probe(content, size) || first_line(content, size, is_preauth_close, &found_len)) return "service_probe";
-  if (has(content, size, "smbd_audit")) return "samba_audit";
+  if (first_line(content, size, is_success, &found_len)) return "authentication_success";
+  if (first_line(content, size, is_denied, &found_len)) return "access_denied";
+  if (first_line(content, size, is_invalid_user, &found_len)) return "invalid_user";
+  if (first_line(content, size, is_probe, &found_len) || first_line(content, size, is_preauth_close, &found_len)) return "service_probe";
+  if (first_line(content, size, is_audit, &found_len)) return "samba_audit";
   if (operation && !strcmp(operation, "heartbeat")) return "heartbeat";
   return "unknown";
 }
@@ -187,7 +245,7 @@ static const unsigned char *first_line(const unsigned char *c, size_t n, int (*p
   return NULL;
 }
 
-static int is_audit(const unsigned char *c, size_t n) { return has(c, n, "smbd_audit"); }
+static int is_audit(const unsigned char *c, size_t n) { return from_program(c, n, "smbd_audit["); }
 
 static void copy_user(struct hp_event *e, const unsigned char *s, size_t n) {
   if (n > USER_MAX) n = USER_MAX;

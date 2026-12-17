@@ -36,7 +36,9 @@ as_user() { runuser -u "$BUILD_USER" -- env JAVA_HOME=/usr/lib/jvm/java-21-openj
 step() { echo; echo "=== $* ==="; }
 
 # --- uzupełnianie pustych pól honeypot.conf pytaniami (czyta z terminala, działa też przy "| tail") ---
-tty_ok() { [ -r /dev/tty ] || { echo "Puste pola w $CONF, a brak terminala do pytań: uzupełnij plik ręcznie." >&2; exit 1; }; }
+# [ -r /dev/tty ] bywa prawdą bez terminala sterującego (ssh bez -t, cron): dopiero otwarcie to rozstrzyga.
+have_tty() { (: </dev/tty) 2>/dev/null; }
+tty_ok() { have_tty || { echo "Puste pola w $CONF, a brak terminala do pytań: uzupełnij plik ręcznie." >&2; exit 1; }; }
 
 # Hasło z klawiatury; Enter = losowe. Bez " $ ` \ | (psułyby plik konfiguracyjny).
 ask_pass() {
@@ -141,7 +143,8 @@ if [ "$SAMBA" = yes ]; then
   ADMIN=$(source "$CONF"; echo "$HP_ADMIN_USER")
   case "$(passwd -S "$ADMIN" 2>/dev/null | awk '{print $2}')" in
     P|PS) echo "$ADMIN ma już hasło" ;;
-    *) printf '\nUstaw hasło do sudo dla %s:\n' "$ADMIN" >/dev/tty; passwd "$ADMIN" </dev/tty >/dev/tty 2>&1 ;;
+    *) if have_tty; then printf '\nUstaw hasło do sudo dla %s:\n' "$ADMIN" >/dev/tty; passwd "$ADMIN" </dev/tty >/dev/tty 2>&1
+       else echo "UWAGA: brak terminala, konto $ADMIN nie ma hasła do sudo. Ustaw je ręcznie: sudo passwd $ADMIN" >&2; fi ;;
   esac
 fi
 

@@ -58,8 +58,9 @@ int main(void) {
   assert(!strcmp(e.type, "auth.failure") && !strcmp(e.service, "smb") && !strcmp(e.user, "bob"));
   assert(!strcmp(e.src_ip, "192.0.2.8"));
 
+  /* goly fragment bez "Auth: [" nie jest linia Samby: nie wolno z niego robic zdarzenia */
   LOG(e, "status [NT_STATUS_WRONG_PASSWORD] remote host [ipv4:192.0.2.8:49282]");
-  assert(!strcmp(e.type, "auth.failure") && !strcmp(e.service, "smb") && !e.user[0]);
+  assert(!strcmp(e.type, "log.entry"));
 
   LOG(e, "Failed password for root from 2001:db8::1 port 22 ssh2");
   assert(!strcmp(e.src_ip, "2001:db8::1"));
@@ -132,10 +133,60 @@ int main(void) {
   assert(!strcmp(e.type, "auth.anonymous") && !strcmp(e.service, "smb") && !strcmp(e.severity, "medium"));
   assert(!strcmp(e.src_ip, "192.0.2.8") && !e.user[0]);
   assert(REL(ANON));
+  /* Samba 4.24 (Alma 9.9): ten sam anonim konczy jako [HOST]\[nobody], bez "NT AUTHORITY" (linia z prawdziwego smbclient -N) */
+#define ANON_NOBODY "  Auth: [SMB2,(null)] user []\\[] at [Mon, 21 Dec 2026 10:47:14.053793 CET] with [No-Password] status [NT_STATUS_OK] " \
+                    "workstation [] remote host [ipv4:10.99.0.2:40680] became [FS-FINANSE]\\[nobody] [S-1-5-21-1-2-3-501]. " \
+                    "local host [ipv4:10.99.0.1:445] \n"
+  LOG(e, ANON_NOBODY);
+  assert(!strcmp(e.type, "auth.anonymous") && !strcmp(e.src_ip, "10.99.0.2") && !e.user[0]);
+  assert(REL(ANON_NOBODY));
+  /* puste konto z blednym haslem to nie anonim */
+  LOG(e, "  Auth: [SMB2,(null)] user []\\[] at [x] with [NTLMv2] status [NT_STATUS_WRONG_PASSWORD] workstation [X] remote host "
+         "[ipv4:192.0.2.8:1] became [W]\\[nobody]. local host [ipv4:10.0.0.2:445]");
+  assert(strcmp(e.type, "auth.anonymous"));
   LOG(e, "  Auth: [SMB2,(null)] user [W]\\[bob] at [x] with [NTLMv2] status [NT_STATUS_OK] workstation [X] remote host "
          "[ipv4:192.0.2.8:1] became [W]\\[bob] [S-1-5-21-1]. local host [ipv4:10.0.0.2:445]");
   assert(!strcmp(e.type, "auth.success") && !strcmp(e.user, "bob"));
   assert(!REL("  Successful AuthZ: [SMB2,NTLMSSP] user [NT AUTHORITY]\\[ANONYMOUS LOGON] [S-1-5-7] at [x] Remote host [ipv4:192.0.2.8:1] local host [ipv4:10.0.0.2:445]\n"));
+
+
+  /* Podrabianie zdarzen: tekst z dziennika wpisany przez atakujacego (sudo, nazwa konta, nazwa pliku) nie moze dac
+     zdarzenia uwierzytelnienia, sondy ani audytu. Jedna pozycja skladniowa na test. */
+#define NOT_TYPE(line, bad) do { LOG(e, line); assert(strcmp(e.type, bad)); } while (0)
+  /* pozycja: polecenie sudo / su / cron / inny program, w kazdej z 9 klas */
+  NOT_TYPE("Nov 20 12:00:00 honey sudo[5]: bob : COMMAND=/bin/echo Failed password for root from 1.2.3.4 port 1 ssh2", "auth.failure");
+  NOT_TYPE("Nov 20 12:00:00 honey sudo[5]: bob : COMMAND=/bin/echo Accepted publickey for root from 1.2.3.4 port 1 ssh2", "auth.success");
+  NOT_TYPE("Nov 20 12:00:00 honey sudo[5]: bob : COMMAND=/bin/echo Accepted password for root from 1.2.3.4 port 1 ssh2", "auth.success");
+  NOT_TYPE("Nov 20 12:00:00 honey sudo[5]: bob : COMMAND=/bin/echo Invalid user x from 1.2.3.4 port 1", "auth.invalid_user");
+  NOT_TYPE("Nov 20 12:00:00 honey sudo[5]: bob : COMMAND=/bin/echo Did not receive identification string from 1.2.3.4", "net.probe");
+  NOT_TYPE("Nov 20 12:00:00 honey sudo[5]: bob : COMMAND=/bin/echo Auth: [SMB2] user [D]\\[x] status [NT_STATUS_WRONG_PASSWORD]", "auth.failure");
+  NOT_TYPE("Nov 20 12:00:00 honey sudo[5]: bob : COMMAND=/bin/echo Auth: [SMB2] user [D]\\[x] status [NT_STATUS_OK] became [D]\\[x]", "auth.success");
+  NOT_TYPE("Nov 20 12:00:00 honey sudo[5]: bob : COMMAND=/bin/echo Auth: [SMB2] user []\\[] status [NT_STATUS_OK]", "auth.anonymous");
+  NOT_TYPE("Nov 20 12:00:00 honey sudo[5]: bob : COMMAND=/bin/echo Auth: [SMB2] user [D]\\[x] status [NT_STATUS_ACCESS_DENIED]", "auth.denied");
+  NOT_TYPE("Nov 20 12:00:00 honey sudo[5]: bob : COMMAND=/bin/echo smbd_audit[1]: a|1.2.3.4|pc|s|open|ok|r|/x", "samba.audit");
+  NOT_TYPE("Nov 20 12:00:00 honey crond[5]: (root) CMD (echo smbd_audit[1]: a|1.2.3.4|pc|s|open|ok|r|/x)", "samba.audit");
+  /* pozycja: nazwa konta w linii sshd (Invalid user / Failed password) */
+  NOT_TYPE("Nov 20 12:00:00 honey sshd[7]: Invalid user Accepted publickey for root from 203.0.113.9 port 1", "auth.success");
+  NOT_TYPE("Nov 20 12:00:00 honey sshd[7]: Invalid user Accepted password for root from 203.0.113.9 port 1", "auth.success");
+  LOG(e, "Nov 20 12:00:00 honey sshd[7]: Invalid user Failed password for x from 203.0.113.9 port 1");
+  assert(!strcmp(e.type, "auth.invalid_user") && !strcmp(e.src_ip, "203.0.113.9"));
+  /* pozycja: nazwa pliku w linii audytu Samby */
+  LOG(e, "Nov 20 12:00:00 honey smbd_audit[1]: bob|203.0.113.9|pc|s|openat|ok|r|/x Auth: [SMB2] status [NT_STATUS_OK] user [] became [NT AUTHORITY]\\[ANONYMOUS LOGON]");
+  assert(!strcmp(e.type, "samba.audit") && !strcmp(e.user, "bob"));
+  NOT_TYPE("Nov 20 12:00:00 honey smbd_audit[1]: bob|203.0.113.9|pc|s|openat|ok|r|/x Failed password for root from 1.2.3.4 port 1", "auth.failure");
+  /* pozycja: inny program niz sshd z komunikatem sshd w tresci (syslog, kernel) */
+  NOT_TYPE("Nov 20 12:00:00 honey rsyslogd: Failed password for root from 1.2.3.4 port 1 ssh2", "auth.failure");
+  NOT_TYPE("Nov 20 12:00:00 honey sshd2[7]: Accepted password for root from 1.2.3.4 port 1 ssh2", "auth.success");
+  /* pozycja: wiele linii w jednym buforze: niewinna linia pierwsza, prawdziwa druga; zdarzenie z prawdziwej */
+  LOG(e, "Nov 20 12:00:00 honey sudo[5]: bob : COMMAND=/bin/echo Accepted password for root from 1.2.3.4 port 1 ssh2\n"
+         "Nov 20 12:00:01 honey sshd[7]: Failed password for alice from 203.0.113.9 port 2 ssh2\n");
+  assert(!strcmp(e.type, "auth.failure") && !strcmp(e.src_ip, "203.0.113.9") && e.src_port == 2);
+  /* te same pozycje nie wylaczaja prawdziwych linii: z naglowkiem i znacznikiem sshd-session */
+  LOG(e, "Nov 20 12:00:00 honey sshd-session[7]: Accepted publickey for tester from 10.0.2.2 port 4 ssh2: ED25519 SHA256:x");
+  assert(!strcmp(e.type, "auth.success") && !strcmp(e.user, "tester") && !strcmp(e.src_ip, "10.0.2.2"));
+  assert(REL("Nov 20 12:00:00 honey sshd-session[7]: Failed password for bob from 203.0.113.9 port 5 ssh2\n"));
+  const char *forged = "Nov 20 12:00:00 honey sudo[5]: bob : COMMAND=/bin/echo Accepted password for root from 1.2.3.4 port 1 ssh2\n";
+  assert(strcmp(hp_classify("append", (const unsigned char *)forged, strlen(forged)), "authentication_success"));
 
   /* Samba: odmowa dostepu -> auth.denied, serwis smb */
   LOG(e, "Auth: [SMB2,(null)] user [DOM]\\[guest] at [x] status [NT_STATUS_ACCESS_DENIED] remote host [ipv4:192.0.2.8:49282]");
