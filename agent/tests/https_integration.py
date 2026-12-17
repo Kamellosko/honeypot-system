@@ -19,8 +19,10 @@ class LocalSocketDenied(Exception):
 
 
 class Receiver(HTTPServer):
-    def __init__(self, cert, key, status):
+    def __init__(self, cert, key, status, keepalive=False):
         self.requests = []
+        self.connections = 0
+        self.keepalive = keepalive
         self.status = status
         try:
             super().__init__(("127.0.0.1", 0), Handler)
@@ -41,6 +43,12 @@ class Receiver(HTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
+    def setup(self):
+        super().setup()
+        self.server.connections += 1
+        if self.server.keepalive:
+            self.protocol_version = "HTTP/1.1"   # lets the client keep the TLS connection open between reports
+
     def do_POST(self):
         body = self.rfile.read(int(self.headers["Content-Length"]))
         self.server.requests.append((self.path, self.headers.get("Content-Type"), body))
@@ -202,6 +210,19 @@ def main(helper):
             ops = [json.loads(body)["operation"] for _, _, body in receiver.requests]
             assert ops == ["fixture_event", "observation_gap"], ops
             assert pending(helper, flood_state) == 0
+        finally:
+            receiver.close()
+        # Several reports in one process go over ONE TLS connection (no new handshake per report).
+        reuse_state = directory / "reuse-state"
+        for tag in ("one", "two", "three"):
+            call(helper, "queue", reuse_state, tag)
+        assert pending(helper, reuse_state) == 3, pending(helper, reuse_state)
+        receiver = Receiver(valid_cert, valid_key, 204, keepalive=True)
+        try:
+            send(helper, reuse_state, receiver, ca_cert, rounds=3)
+            assert len(receiver.requests) == 3, receiver.requests
+            assert receiver.connections == 1, f"{receiver.connections} connections for 3 reports"
+            assert pending(helper, reuse_state) == 0
         finally:
             receiver.close()
         print("PASS local HTTPS integration: trusted IP, HTTP retry, untrusted CA, wrong IP SAN, rejected report")

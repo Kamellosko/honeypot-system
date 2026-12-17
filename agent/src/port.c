@@ -29,6 +29,40 @@ static size_t read_report(char *data, size_t size, size_t count, void *context) 
 // touches it. It keeps a server that refuses everything from producing a gap for every gap.
 static int rejection_reported;
 
+// One handle for the life of the process: libcurl keeps the TLS connection open between reports, so a burst of
+// reports (a brute-force run) costs one handshake, not one per report. Options that never change are set once;
+// URL, body source and size are set per report. A broken connection is simply reopened by the next perform.
+static CURL *shared_curl;
+static struct curl_slist *shared_headers;
+
+static void drop_shared_handle(void) {
+  if (shared_curl) curl_easy_cleanup(shared_curl);
+  curl_slist_free_all(shared_headers);
+  shared_curl = NULL;
+  shared_headers = NULL;
+}
+
+static int init_shared_handle(void) {
+  shared_curl = curl_easy_init();
+  shared_headers = curl_slist_append(NULL, "Content-Type: application/json");
+  if (!shared_curl || !shared_headers ||
+      curl_easy_setopt(shared_curl, CURLOPT_POST, 1L) != CURLE_OK ||
+      curl_easy_setopt(shared_curl, CURLOPT_READFUNCTION, read_report) != CURLE_OK ||
+      curl_easy_setopt(shared_curl, CURLOPT_HTTPHEADER, shared_headers) != CURLE_OK ||
+      curl_easy_setopt(shared_curl, CURLOPT_SSL_VERIFYPEER, 1L) != CURLE_OK ||
+      curl_easy_setopt(shared_curl, CURLOPT_SSL_VERIFYHOST, 2L) != CURLE_OK ||
+      curl_easy_setopt(shared_curl, CURLOPT_FOLLOWLOCATION, 0L) != CURLE_OK ||
+      curl_easy_setopt(shared_curl, CURLOPT_PROXY, "") != CURLE_OK ||
+      curl_easy_setopt(shared_curl, CURLOPT_NOSIGNAL, 1L) != CURLE_OK ||
+      curl_easy_setopt(shared_curl, CURLOPT_CONNECTTIMEOUT, 5L) != CURLE_OK ||
+      curl_easy_setopt(shared_curl, CURLOPT_TIMEOUT, 30L) != CURLE_OK ||
+      curl_easy_setopt(shared_curl, CURLOPT_WRITEFUNCTION, discard_response) != CURLE_OK) {
+    drop_shared_handle();
+    return -1;
+  }
+  return 0;
+}
+
 int hp_send_pending(struct hp_store *store, const char *ip, unsigned short port) {
   int fd = openat(store->pending_fd, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
   if (fd < 0) return -1;
@@ -50,7 +84,6 @@ int hp_send_pending(struct hp_store *store, const char *ip, unsigned short port)
     if (!input) { close(report_fd); delivered = -1; break; }
     char input_buffer[BUFSIZ], url[128];
     CURL *curl = NULL;
-    struct curl_slist *headers = NULL;
     int acknowledged = 0;
     int rejected = 0;   // server answered with a final 3xx/4xx: retrying can never succeed
     long status = 0;
@@ -60,24 +93,11 @@ int hp_send_pending(struct hp_store *store, const char *ip, unsigned short port)
     if (n < 0 || n >= (int)sizeof(url) || setvbuf(input, input_buffer, _IOFBF, sizeof(input_buffer))) {
       delivered = -1; goto cleanup;
     }
-    curl = curl_easy_init();
-    if (!curl) { delivered = -1; goto cleanup; }
-    headers = curl_slist_append(NULL, "Content-Type: application/json");
-    if (!headers ||
-        curl_easy_setopt(curl, CURLOPT_URL, url) != CURLE_OK ||
-        curl_easy_setopt(curl, CURLOPT_POST, 1L) != CURLE_OK ||
-        curl_easy_setopt(curl, CURLOPT_READFUNCTION, read_report) != CURLE_OK ||
+    if (!shared_curl && init_shared_handle()) { delivered = -1; goto cleanup; }
+    curl = shared_curl;
+    if (curl_easy_setopt(curl, CURLOPT_URL, url) != CURLE_OK ||
         curl_easy_setopt(curl, CURLOPT_READDATA, input) != CURLE_OK ||
-        curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE, (curl_off_t)st.st_size) != CURLE_OK ||
-        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers) != CURLE_OK ||
-        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L) != CURLE_OK ||
-        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L) != CURLE_OK ||
-        curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L) != CURLE_OK ||
-        curl_easy_setopt(curl, CURLOPT_PROXY, "") != CURLE_OK ||
-        curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L) != CURLE_OK ||
-        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 5L) != CURLE_OK ||
-        curl_easy_setopt(curl, CURLOPT_TIMEOUT, 30L) != CURLE_OK ||
-        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, discard_response) != CURLE_OK) {
+        curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE, (curl_off_t)st.st_size) != CURLE_OK) {
       delivered = -1; goto cleanup;
     }
     result = curl_easy_perform(curl);
@@ -88,8 +108,7 @@ int hp_send_pending(struct hp_store *store, const char *ip, unsigned short port)
     }
 cleanup:
     hp_dev_log("send report_id=%.64s http=%ld curl=%d\n", ent->d_name, status, (int)result);
-    curl_slist_free_all(headers);
-    if (curl) curl_easy_cleanup(curl);
+    if (curl) curl_easy_setopt(curl, CURLOPT_READDATA, NULL);   // the FILE is closed below; keep no dangling pointer
     if (fclose(input)) { acknowledged = 0; delivered = -1; }
     explicit_bzero(input_buffer, sizeof(input_buffer));
     explicit_bzero(url, sizeof(url));

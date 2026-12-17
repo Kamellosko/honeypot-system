@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -15,6 +16,7 @@ import pl.honeypot.server.store.ReportStore.AttackerView;
 class AlertFormatterTest {
     private static final Instant FROM = Instant.parse("2026-11-26T10:00:00Z");
     private static final Instant TO = Instant.parse("2026-11-26T10:01:00Z");
+    private static final Duration COOLDOWN = Duration.ofMinutes(10);
 
     private static AlertNotice notice(String ip, String threat, boolean newLevel, String type, String user) {
         AttackerView v = new AttackerView(ip, null, threat, "2026-11-26T09:58:00Z", "2026-11-26T10:00:00Z",
@@ -24,33 +26,37 @@ class AlertFormatterTest {
     }
 
     private static AlertFormatter.Entry entry(String ip, String threat) {
-        AlertFormatter.Entry e = new AlertFormatter.Entry(ip);
+        AlertFormatter.Entry e = new AlertFormatter.Entry(ip, FROM);
         e.add(notice(ip, threat, false, "auth.failure", "root"));
         return e;
     }
 
-    private static String subjectFor(int events) {
-        AlertFormatter.Entry e = entry("1.1.1.1", "brute_force");
-        e.events = events;
-        return AlertFormatter.subject(List.of(e), FROM, TO, ZoneOffset.UTC);
+    private static String subjectFor(int addresses) {
+        List<AlertFormatter.Entry> list = new ArrayList<>();
+        for (int i = 1; i <= addresses; i++) {
+            list.add(entry("10.0.0." + i, "brute_force"));
+        }
+        return AlertFormatter.subject(list);
     }
 
     @Test
-    void polishPluralOfEvents() {
-        String[][] cases = {{"0", "zdarzeń"}, {"1", "zdarzenie"}, {"2", "zdarzenia"}, {"4", "zdarzenia"},
-                {"5", "zdarzeń"}, {"12", "zdarzeń"}, {"14", "zdarzeń"}, {"21", "zdarzeń"}, {"22", "zdarzenia"},
-                {"112", "zdarzeń"}, {"114", "zdarzeń"}, {"122", "zdarzenia"}};
+    void polishPluralOfAddresses() {
+        String[][] cases = {{"2", "adresy"}, {"4", "adresy"}, {"5", "adresów"}, {"12", "adresów"}, {"14", "adresów"},
+                {"21", "adresów"}, {"22", "adresy"}, {"112", "adresów"}, {"114", "adresów"}, {"122", "adresy"}};
         for (String[] c : cases) {
-            assertTrue(subjectFor(Integer.parseInt(c[0])).contains(", " + c[0] + " " + c[1] + " ("), c[0] + " -> " + c[1]);
+            assertTrue(subjectFor(Integer.parseInt(c[0])).contains(" – " + c[0] + " " + c[1] + ", m.in. "), c[0] + " -> " + c[1]);
         }
     }
 
     @Test
-    void subjectCountsAttackersAndShowsTheTimeWindow() {
-        String one = AlertFormatter.subject(List.of(entry("1.1.1.1", "bait")), FROM, TO, ZoneOffset.UTC);
-        assertEquals("[honeypot fs] 1 atakujący, 1 zdarzenie (10:00–10:01)", one);
-        String two = AlertFormatter.subject(List.of(entry("1.1.1.1", "bait"), entry("2.2.2.2", "bait")), FROM, TO, ZoneOffset.UTC);
-        assertTrue(two.contains("2 atakujących, 2 zdarzenia"), two);
+    void subjectNamesTheAddressAndMarksUpdatesApart() {
+        // wpis bez nowego poziomu to aktualizacja
+        assertEquals("[Honeypot fs] Aktualizacja: PRZYNĘTA – 1.1.1.1", AlertFormatter.subject(List.of(entry("1.1.1.1", "bait"))));
+        AlertFormatter.Entry fresh = new AlertFormatter.Entry("1.1.1.1", FROM);
+        fresh.add(notice("1.1.1.1", "confirmed", true, "auth.success", "backup_srv"));
+        assertEquals("[Honeypot fs] POTWIERDZONY – 1.1.1.1", AlertFormatter.subject(List.of(fresh)));
+        String two = AlertFormatter.subject(List.of(entry("1.1.1.1", "bait"), entry("2.2.2.2", "bait")));
+        assertTrue(two.contains("2 adresy, m.in. 1.1.1.1"), two);
     }
 
     @Test
@@ -63,35 +69,35 @@ class AlertFormatterTest {
 
     @Test
     void accountNamesAreLimitedToFiveButCountsAreNot() {
-        AlertFormatter.Entry e = new AlertFormatter.Entry("1.1.1.1");
+        AlertFormatter.Entry e = new AlertFormatter.Entry("1.1.1.1", FROM);
         for (int i = 1; i <= 7; i++) {
             e.add(notice("1.1.1.1", "brute_force", false, "auth.failure", "user" + i));
         }
-        String body = AlertFormatter.body(List.of(e), 0);
+        String body = AlertFormatter.body(List.of(e), 0, TO, ZoneOffset.UTC, COOLDOWN);
         assertTrue(body.contains("7× SSH · nieudane logowanie   konta: user1, user2, user3, user4, user5\n"), body);
-        assertFalse(body.contains("user6"), body);
+        assertFalse(body.contains("konta: user1, user2, user3, user4, user5, user6"), body);   // user6 jest tylko na osi czasu
     }
 
     @Test
     void eventWithoutDetailIsStillMentioned() {
-        AlertFormatter.Entry e = new AlertFormatter.Entry("1.1.1.1");
+        AlertFormatter.Entry e = new AlertFormatter.Entry("1.1.1.1", FROM);
         e.add(notice("1.1.1.1", "bait", true, null, null));
-        String body = AlertFormatter.body(List.of(e), 0);
+        String body = AlertFormatter.body(List.of(e), 0, TO, ZoneOffset.UTC, COOLDOWN);
         assertTrue(body.contains("1× zdarzenie bez szczegółów"), body);
-        assertTrue(body.contains("PRZYNĘTA  (NOWY POZIOM)"), body);
+        assertTrue(body.contains("PRZYNĘTA   [NOWY INCYDENT]"), body);
     }
 
     @Test
     void skippedEventsAreAnnouncedOnlyWhenThereAreSome() {
         AlertFormatter.Entry e = entry("1.1.1.1", "bait");
-        assertFalse(AlertFormatter.body(List.of(e), 0).contains("pominięto"));
-        assertTrue(AlertFormatter.body(List.of(e), 12).contains("pominięto 12 zdarzeń"));
+        assertFalse(AlertFormatter.body(List.of(e), 0, TO, ZoneOffset.UTC, COOLDOWN).contains("pominięto"));
+        assertTrue(AlertFormatter.body(List.of(e), 12, TO, ZoneOffset.UTC, COOLDOWN).contains("pominięto 12 zdarzeń"));
     }
 
     @Test
     void absorbedOlderEntrySumsCountsAndKeepsTheFiveAccountLimit() {
-        AlertFormatter.Entry older = new AlertFormatter.Entry("1.1.1.1");
-        AlertFormatter.Entry newer = new AlertFormatter.Entry("1.1.1.1");
+        AlertFormatter.Entry older = new AlertFormatter.Entry("1.1.1.1", FROM);
+        AlertFormatter.Entry newer = new AlertFormatter.Entry("1.1.1.1", FROM);
         List<String> names = new ArrayList<>();
         for (int i = 1; i <= 4; i++) {
             older.add(notice("1.1.1.1", "brute_force", true, "auth.failure", "old" + i));

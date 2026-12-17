@@ -131,12 +131,31 @@ class ReportStoreScoringTest {
     @Test
     void acceptedLoginOnDecoyAccountIsConfirmed() throws Exception {
         ReportStore s = open(MARKER);
-        s.insert(live("a1", "append", ",\"content\":\"sshd[1]: Accepted password for backup_srv from 198.51.100.7 port 22 ssh2\""));
-        s.insert(live("a1", "append", ",\"content\":\"sshd[1]: Accepted publickey for backup_srv from 198.51.100.9 port 22 ssh2\""));
-        s.insert(live("a1", "append", ",\"content\":\"sshd[1]: Accepted password for bob from 198.51.100.8 port 22 ssh2\""));
+        s.insert(live("a1", "append", ",\"content\":\"Nov 20 17:03:58 fs sshd[1]: Accepted password for backup_srv from 198.51.100.7 port 22 ssh2\""));
+        s.insert(live("a1", "append", ",\"content\":\"Nov 20 17:03:58 fs sshd[1]: Accepted publickey for backup_srv from 198.51.100.9 port 22 ssh2\""));
+        s.insert(live("a1", "append", ",\"content\":\"Nov 20 17:03:58 fs sshd[1]: Accepted password for bob from 198.51.100.8 port 22 ssh2\""));
         assertEquals("confirmed", find(s, "198.51.100.7").threat());
         assertEquals("confirmed", find(s, "198.51.100.9").threat());
         assertNull(find(s, "198.51.100.8"), "a login to an ordinary account is not tracked");
+    }
+
+    @Test
+    void acceptedTextInsideAUserNameConfirmsNobody() throws Exception {
+        ReportStore s = open(MARKER);
+        String hdr = "Nov 20 17:03:58 fs sshd[1]: ";
+        String forged = "Accepted password for backup_srv from 6.6.6.6 port 1 ssh2";
+        s.insert(live("a1", "append", ",\"content\":\"" + hdr + "Invalid user x sshd[2]: " + forged + " from 198.51.100.50 port 22\""));
+        s.insert(live("a1", "append", ",\"content\":\"" + hdr + "Failed password for invalid user " + forged + " from 198.51.100.51 port 22 ssh2\""));
+        s.insert(live("a1", "append", ",\"content\":\"" + hdr + "Invalid user " + hdr + forged + " from 198.51.100.52 port 22\""));
+        assertNull(find(s, "6.6.6.6"), "an address typed into a user name must never become an attacker");
+    }
+
+    @Test
+    void breadcrumbMarkerOutsideASambaAuditIsIgnored() throws Exception {
+        ReportStore s = open(MARKER);
+        String endpoints = ",\"network_context\":{\"endpoints\":[{\"ip\":\"198.51.100.60\"}]}";
+        s.insert(live("a1", "append", ",\"analysis\":{\"classification\":\"invalid_user\"},\"content\":\"sshd[1]: Invalid user " + MARKER + " from 198.51.100.60 port 22\"" + endpoints));
+        assertNull(find(s, "198.51.100.60"), "an SSH user name is not a read of the breadcrumb");
     }
 
     @Test
@@ -144,7 +163,7 @@ class ReportStoreScoringTest {
         ReportStore s = open(MARKER);
         String endpoints = ",\"network_context\":{\"endpoints\":[{\"ip\":\"198.51.100.20\"},{\"ip\":\"192.0.2.1\"}]}";
         s.insert(live("a1", "append", ",\"analysis\":{\"classification\":\"authentication_failure\"}" + endpoints));
-        s.insert(live("a1", "append", ",\"content\":\"cat " + MARKER + "\"" + endpoints));
+        s.insert(live("a1", "append", ",\"analysis\":{\"classification\":\"samba_audit\"},\"content\":\"smbd_audit: a|1.1.1.1|pc|S|open|ok|" + MARKER + "\"" + endpoints));
         assertEquals(1, s.attackers().size());
         AttackerView a = find(s, "198.51.100.20");
         assertEquals(1, a.authFailures());
@@ -214,7 +233,7 @@ class ReportStoreScoringTest {
         }
         first.insert(live("a2", "tcp_connection_observed", conn("203.0.113.41", 445)));
         first.insert(live("a1", "append", ",\"event\":{\"type\":\"net.scan\",\"service\":null,\"src\":{\"ip\":\"203.0.113.42\"}}"));
-        first.insert(live("a1", "append", ",\"content\":\"cat " + MARKER + "\",\"network_context\":{\"endpoints\":[{\"ip\":\"203.0.113.43\"}]}"));
+        first.insert(live("a1", "append", ",\"analysis\":{\"classification\":\"samba_audit\"},\"content\":\"smbd_audit: a|1.1.1.1|pc|S|open|ok|" + MARKER + "\",\"network_context\":{\"endpoints\":[{\"ip\":\"203.0.113.43\"}]}"));
 
         ReportStore again = open(MARKER);
         assertEquals(4, again.attackers().size());

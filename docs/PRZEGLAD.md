@@ -103,7 +103,8 @@ Tylko HTTPS, nasłuch na `127.0.0.1:8443`. Agentów nie trzeba rejestrować — 
 5. **Sprzątanie** raz na dobę (pierwszy raz 10 min po starcie): serwer przepisuje `events.jsonl` atomowo i usuwa
    pozostałe heartbeaty, połączenia z loopbacka oraz połączenia adresów, które nie zrobiły nic poza połączeniem
    (poziom `contact`) i milczą dłużej niż `cleanup.contact_days` (domyślnie 7). Wszystko od adresów `suspicious`
-   w górę oraz luki obserwacji (`observation_gap`, `source_unavailable`) zostaje. Rozmiar pliku pilnuje dodatkowo
+   w górę, każdy adres, który kiedykolwiek osiągnął poziom alertowy (skaner, brute force; po minucie czy dziesięciu minutach
+   wraca do `contact`, ale jego dowody zostają), oraz luki obserwacji (`observation_gap`, `source_unavailable`) zostaje. Rozmiar pliku pilnuje dodatkowo
    `logrotate` (`/etc/logrotate.d/sysmon`: 200 MB, 14 archiwów).
 
 Reszta raportu (diffy, logi, połączenia) jest zapisywana bez interpretacji.
@@ -121,9 +122,9 @@ Serwer serwuje też sam dashboard z katalogu `dashboard/`.
 
 ### Alarmy e-mail
 
-Co minutę, jeśli coś się działo, serwer wysyła jeden zbiorczy mail o adresach na poziomie `fast_enum` (skaner), `brute_force`,
-`bait` (próba na konto-przynętę albo odczyt okruszka) lub `confirmed`: co robiły w tej minucie (zliczone po typie, z kontami) i czy weszły
-na nowy poziom (po 30 minutach ciszy z danego adresu jego kolejny atak znów jest oznaczony jako nowy poziom). Pojedyncze nieudane logowania
+Gdy adres wejdzie na poziom `fast_enum` (skaner), `brute_force`, `bait` (próba na konto-przynętę albo odczyt okruszka) lub `confirmed`,
+serwer wysyła mail od razu; dalsze zdarzenia z tego adresu idą w jednym mailu po `alert.cooldown_minutes` (10 min), a wyższy poziom znów od razu.
+Osobny mail przychodzi, gdy agent milczy dłużej niż `alert.agent_silence_minutes` (5 min) i gdy wróci. Mail pokazuje, co adres robił (zliczone po typie, z kontami) i czy to nowy incydent (po 30 minutach ciszy z danego adresu jego kolejny atak znów jest oznaczony jako nowy poziom). Pojedyncze nieudane logowania
 nie trafiają do maili (to głównie szum z Windowsów). Najwyżej 60 maili na godzinę, bez haseł w treści. Domyślnie wyłączone; w laboratorium poczta trafia do lokalnej skrzynki na hoście (`scripts/setup-mail-host.sh`,
 `WDROZENIE-OD-ZERA.md` rozdz. 10a).
 
@@ -150,6 +151,6 @@ Kto to zrobił, z samego raportu nie wynika. Trzeba to dopasować po czasie do r
 ## Znane luki
 
 - Odczyt lub pobranie pliku ma problemy.
-- API serwera nie ma uwierzytelniania; chroni je tylko nasłuch na `127.0.0.1`. Świadome ryzyko: atakujący, który zaloguje się
-  na honeypota, widzi `127.0.0.1:8443`, więc może przez `GET /api/events` czytać zebrane dowody (mimo że plik `events.jsonl`
-  ma uprawnienia tylko dla `sysmon`) oraz wysyłać fałszywe raporty przez `POST /events`.
+- API serwera nie ma uwierzytelniania; chroni je nasłuch na `127.0.0.1` i reguła `nft` (`install-loopback-guard.sh`), która wpuszcza
+  na port tylko `root`, `sysmon` i admina. Zostaje ryzyko: atakujący z rootem usunie regułę i przez `GET /api/events` odczyta
+  dowody oraz wyśle fałszywe raporty przez `POST /events`, a sam nasłuch widać w `ss -tln`.

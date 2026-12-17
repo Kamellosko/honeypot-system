@@ -122,9 +122,8 @@ Wdrożenie jest **jednomaszynowe**: Samba, agent, kolektor i dashboard działaj�
 | `server/src/main/java/pl/honeypot/server` | kolektor: `Main`, `ServerConfig`, `api/*`, `store/*` |
 | `server/config/server.properties` | konfiguracja deweloperska |
 | `server/scripts/gen-certs.sh` | lokalne CA i certyfikat serwera, keystore PKCS12 |
-| `server/deploy/honeypot-server.service` | wzorcowa jednostka systemd (instalator generuje własną) |
 | `dashboard/` | `index.html`, `app.js`, `style.css` (statyczne, serwowane przez kolektor) |
-| `scripts/` | instalatory usług, `setup-realism.sh`, `sync-events.sh` |
+| `scripts/` | `install-all.sh`, `doctor.sh`, instalatory usług, `setup-realism.sh`, `setup-mail-host.sh`, `sync-events.sh` |
 | `samba_structure/` | **obowiązująca** persona „Dział Finansów": `honeypot.conf.example`, `setup-honeypot.sh` |
 | `docs/` | dokumentacja (ten plik, instrukcja wdrożenia, opisy historyczne, PDF) |
 
@@ -634,7 +633,7 @@ static int write_blocks(FILE *out, int old_fd, int new_fd) {
 Logi są czytane przyrostowo przy każdej iteracji. Zasady:
 
 - przy pierwszym zobaczeniu pliku offset ustawiany jest na jego **koniec**, więc historia sprzed startu agenta jest pomijana,
-- **jedna linia logu to jeden raport** `log/append`; linia dłuższa niż 64 KiB jest dzielona (`long_record_segment`),
+- **istotna linia logu to jeden raport** `log/append` (`hp_log_relevant` w `event.c`): logowania i odmowy, sondy, audyt Samby, komendy z `auditd` (`audit(`), `sudo`/`su`, otwarcie sesji, `crontab[`. Reszta (cron co minutę, systemd...) i dwa duplikaty linii Samby (`check_ntlm_password`, `gensec_spnego_...`; zostaje kanoniczna `Auth:`) nie dają raportu, ale trafiają do lokalnego bufora dowodów; pominięcia nie są nigdzie liczone (widać je tylko w `--dev`). Linia dłuższa niż 64 KiB jest dzielona (`long_record_segment`) i wysyłana zawsze,
 - niedokończona linia jest buforowana i wysyłana po dojściu znaku nowej linii,
 - na plik przypada do 1 MiB odczytu na iterację,
 - rotacja (zmiana `st_dev`/`st_ino`) i obcięcie (`st_size < offset` albo zmiana odcisku początku pliku) dają raport `rotation` / `truncation` z błędem `possible_log_gap`;
@@ -988,6 +987,7 @@ ponawiany w nieskończoność jako pierwszy i blokowałby resztę.
 - **Ścieżki:** `openat2` z `RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS` (rozdz. 4.3).
 - **Uprawnienia:** `umask(0077)`, katalogi 0700, pliki 0600, `hp_private_file` odrzuca pliki cudze, czytelne dla innych lub z dodatkowymi dowiązaniami.
 - **Zerowanie pamięci:** bufory z treścią plików, logów, kont, adresów i hashy są zerowane przez `explicit_bzero` (kilkadziesiąt miejsc), żeby nie trafiły do swapa ani zrzutu pamięci.
+- **Jedno połączenie na wiele raportów:** uchwyt `CURL*` jest statyczny i budowany raz (`port.c`), więc seria raportów (np. atak brute-force) kosztuje jeden handshake TLS, a nie jeden na raport. Zerwane połączenie otwiera się ponownie przy następnej wysyłce.
 - **TLS:** `CURLOPT_SSL_VERIFYPEER=1`, `CURLOPT_SSL_VERIFYHOST=2`, bez opcji wyłączenia. Adres docelowy musi być w SAN certyfikatu kolektora.
 - **Maskowanie procesu:** nazwa procesu i `argv[0]` to `sys-auditd`. Utrudnia to odczytanie parametrów w `ps`, ale nie chroni przed rootem.
 
@@ -1194,6 +1194,8 @@ Plik `.properties` jako pierwszy argument (domyślnie `config/server.properties`
 | `alert.from` | **wymagany przy `alert.enabled=true`** | nadawca |
 | `alert.to` | **wymagany przy `alert.enabled=true`** | odbiorcy po przecinku |
 | `alert.max_per_hour` | `60` | limit maili na godzinę |
+| `alert.cooldown_minutes` | `10` | przerwa między mailami o tym samym adresie (wyższy poziom ją omija) |
+| `alert.agent_silence_minutes` | `5` | mail, gdy agent milczy dłużej (i drugi po powrocie); `0` wyłącza. Obserwowani są tylko agenci widziani żywi od startu serwera |
 
 `scripts/install-server-service.sh` przepisuje `collector.properties` przy każdej instalacji, ale zachowuje linie `alert.*`. Gdy istnieje `server/alert.properties` (poza gitem; wzór: `server/alert.properties.example`), instalator wpisuje je do `collector.properties`.
 `scripts/install-all.sh` robi całą instalację jedną komendą (pakiety, jar, certyfikaty, serwer, wabik, agent); powtórzone uruchomienie aktualizuje bez ruszania certyfikatów, `alert.*` i wabika.
@@ -1462,7 +1464,7 @@ nie zależy od rozmiaru pliku. Uszkodzone linie są pomijane.
 
 ### 6.6 Stan w pamięci (`ReportStore`)
 
-Kolektor trzyma w pamięci: zbiór widzianych `report_id` (dedup), stan agentów, liczniki `by_source` / `by_operation` / `by_classification` i tablicę atakujących.
+Kolektor trzyma w pamięci: zbiór ostatnich 100 000 `report_id` (dedup, FIFO: starsze są zapominane, bo ponowna wysyłka przychodzi w minutach), stan agentów, liczniki `by_source` / `by_operation` / `by_classification` i tablicę atakujących.
 Wszystko jest **odbudowywane z `events.jsonl` przy starcie** (`rebuild`), więc restart nie gubi stanu (cena: pełne przeczytanie pliku przy starcie).
 
 #### Deduplikacja i kolejność zapisu
@@ -1665,8 +1667,8 @@ więc **każde zdalne IP** widziane w połączeniach lub nieudanych logowaniach 
 |---|---|---|
 | `tcp_connection_observed` | `connection.peer.ip`, `.mac`, `connection.local_port` | połączenie (i port lokalny do wykrywania skanów) |
 | `classification: authentication_failure` | `network_context.endpoints[0].ip` | nieudane logowanie |
-| treść logu (`content`) | regex `Accepted (password\|publickey) for <konto> from <IPv4>` | udane logowanie SSH; jeśli konto jest w `detection.confirm.accounts` → `confirmed` |
-| treść logu zawierająca `detection.breadcrumb.marker` | IP z `endpoints[0]` | flaga `breadcrumb_read` |
+| treść logu (`content`) | regex `Accepted (password\|publickey) for <konto> from <IPv4>`, zakotwiczony na początku linii za nagłówkiem syslogu (`... sshd[PID]: `) | udane logowanie SSH; jeśli konto jest w `detection.confirm.accounts` → `confirmed`. Kotwica chroni przed nazwą użytkownika typu `x Accepted password for backup_srv from 6.6.6.6`, którą wpisuje atakujący |
+| treść logu zawierająca `detection.breadcrumb.marker`, tylko w raporcie `samba_audit` / `samba.audit` | IP z `endpoints[0]` | flaga `breadcrumb_read` (marker w innym tekście, np. w nazwie użytkownika SSH, jest ignorowany) |
 | `event.type: auth.denied` | `event.src.ip` | nieudane logowanie (jak `authentication_failure`) |
 | `event.type: net.scan` | `event.src.ip` | flaga `scanned` (skan wykryty przez agenta) |
 | `event.type: net.probe` | `event.src.ip` | flaga `probed` (nie jest nieudanym logowaniem ani połączeniem) |
@@ -1742,19 +1744,22 @@ i spada do `suspicious`/`contact`, mimo że `auth_failures` (licznik łączny) p
 
 Pakiet `pl.honeypot.server.alert`; włączane kluczem `alert.enabled=true` (rozdz. 6.1). Konfiguracja krok po kroku: `docs/WDROZENIE-OD-ZERA.md`, rozdz. 10a.
 
-- **Kiedy.** Mail zbiorczy co `3600 / alert.max_per_hour` sekund (domyślnie co 60 s), tylko jeśli w tym czasie coś się wydarzyło.
+- **Kiedy.** Mail od razu, gdy adres wejdzie na nowy poziom alertowy; dalsze zdarzenia tego adresu czekają `alert.cooldown_minutes` (domyślnie 10) i idą razem; wyższy poziom omija cooldown. Zegar co `3600 / alert.max_per_hour` s (domyślnie 60 s) wysyła zaległe wpisy, których cooldown minął. Limit `alert.max_per_hour` liczy maile w ostatniej godzinie; nadmiar czeka w buforze.
   `ReportStore` po każdym przyjętym raporcie liczy poziom adresów, których raport dotyczył, i dla każdego adresu na poziomie z `ALERT_LEVELS`
   (`fast_enum`, `brute_force`, `bait`, `confirmed`) woła `AlertSink.activity(AlertNotice)`. Adresy `suspicious` i `contact` nie trafiają do maili.
-  `AlertNotice.newLevel` oznacza pierwsze wejście adresu na dany poziom (w mailu: „NOWY POZIOM"). Atak trwający dalej trafia do kolejnych maili.
+  `AlertNotice.newLevel` oznacza pierwsze wejście adresu na dany poziom (w mailu: „NOWY INCYDENT"). Atak trwający dalej trafia do kolejnych maili.
 - **Start.** Raporty wczytywane z `events.jsonl` nie trafiają do maili; ustawiają tylko poziom „widziany", więc po restarcie trwający atak
-  nie jest drugi raz oznaczany jako „NOWY POZIOM".
+  nie jest drugi raz oznaczany jako „NOWY INCYDENT".
 - **Wysyłka.** `AlertService`: bufor per IP (maks. 1000 adresów, nadmiar liczony jako „pominięto N") i zegar w wątku `alert-mailer`;
   `activity` tylko dopisuje do bufora w pamięci. Błąd SMTP: wpis `alert: mail not sent ...` w logu usługi, a zawartość bufora idzie
   w następnym mailu (z czasem od początku niewysłanego okresu).
-- **Treść.** Temat `[honeypot <agent_id>] <N> atakujących, <M> zdarzeń (<od>–<do>)`; dla każdego adresu (najgroźniejsze pierwsze): poziom,
-  „NOWY POZIOM", powód, zdarzenia z okresu zliczone po typie i serwisie z maks. 5 nazwami kont (np. `12× SMB · nieudane logowanie   konta: administrator`),
+- **Treść.** Temat `[Honeypot <agent_id>] <POZIOM> – <adres>` (przy wielu: `<N> adresy, m.in. <adres>`; bez nowego incydentu z prefiksem `Aktualizacja:`); dla każdego adresu (najgroźniejsze pierwsze): poziom,
+  „NOWY INCYDENT", zalecenie, powód, zdarzenia z okresu zliczone po typie i serwisie z maks. 5 nazwami kont (np. `12× SMB · nieudane logowanie   konta: administrator`),
   liczniki łączne z `/api/attackers`. Bez haseł (`event.credential`) i bez surowej treści logów.
 - **SMTP.** `SmtpMailer` (Jakarta Mail, implementacja Eclipse Angus), limity czasu 10 s; STARTTLS i logowanie tylko gdy ustawione.
+- **Cisza agenta.** `AgentWatch` (własny wątek, sprawdzenie co 60 s) wysyła mail, gdy agent widziany żywy od startu serwera milczy dłużej niż
+  `alert.agent_silence_minutes` (domyślnie 5; `0` wyłącza), i drugi po jego powrocie. Jeden mail na przerwę; nieudana wysyłka jest ponawiana.
+  Agent martwy już przy starcie serwera nie alarmuje. Kolektor stoi na tej samej maszynie, więc zatrzymanie obu przez roota nie wyśle maila.
 - **Test.** `java -jar collector.jar --test-alert <plik.properties>` wysyła jeden mail „[honeypot] test alarmu" na podstawie samych kluczy `alert.*`
   (bez keystore); kod wyjścia 0 = wysłano.
 
@@ -2006,9 +2011,30 @@ Maszyna ma wyglądać na używaną, ale **bez fałszywych alarmów**:
 
 ### 9.6 `setup-realism.sh`
 
-Usuwa oznaki wabika widoczne dla kogoś, kto wpisze `ps`, `free`, `ip a`: wyłącza środowisko graficzne (`multi-user.target`), ukrywa procesy innych użytkowników
-(`hidepid=2` na `/proc`, więc zwykły użytkownik nie zobaczy `sys-auditd` ani Javy kolektora), obniża `vm.swappiness`, wyłącza adresowanie IPv6 zdradzające MAC karty
-(`stable-privacy`). MAC, DMI, rozmiary dysku i pamięci trzeba ustawić ręcznie w hiperwizorze.
+Ukrywa procesy innych użytkowników (`hidepid=2` na `/proc`, więc zwykły użytkownik nie zobaczy `sys-auditd` ani Javy kolektora).
+Nic więcej nie robi: nie rusza środowiska graficznego, swapu ani IPv6. MAC, DMI, rozmiary dysku i pamięci trzeba ustawić ręcznie w hiperwizorze.
+
+### 9.6a `install-loopback-guard.sh`
+
+Reguła `nft` w osobnej tabeli `inet sysmon_guard` (hook `output`): połączenia na `lo` z portem kolektora od uid spoza listy
+`root`, `sysmon`, `HP_ADMIN_USER` dostają `reject with tcp reset`, czyli to samo, co zamknięty port. Ładuje ją `sysmon-guard.service`
+przy starcie (przed kolektorem i agentem). Agent działa jako root, a tunel SSH administratora łączy się z jego uid, więc nic w
+agencie ani serwerze się nie zmienia. Ochrona nie dotyczy atakującego z rootem (ten usunie regułę) ani samego widoku portu w `ss -tln`.
+Test: `scripts/tests/loopback_guard_test.sh` (tekst reguły oraz działanie w `unshare -Urn`; bez `unshare` test działania jest pomijany).
+
+### 9.7 `install-all.sh`
+
+Jedna komenda: pakiety (tylko brakujące), jar i certyfikaty (tylko gdy brak), usługa serwera (`install-server-service.sh`, bierze `alert.*` z
+`server/alert.properties`), wabik (`setup-honeypot.sh`, tylko gdy `smb` nie jest jeszcze włączony; puste pola `honeypot.conf` uzupełnia pytaniami
+z terminala), agent (`install-agent-service.sh`) i `setup-realism.sh`. Idempotentny: aktualizacja nie rusza certyfikatów, ustawień `alert.*` ani
+istniejącego wabika. Opcje: `--samba`, `--no-samba`, `--no-realism`. Opis użycia: `WDROZENIE-OD-ZERA.md`, rozdz. 0a.
+
+### 9.8 `doctor.sh`
+
+Diagnostyka tylko do odczytu (nic nie zmienia, haseł nie czyta): usługi, odpowiedź kolektora, status i wersja agenta, ważność CA, dysk i rozmiar
+`events.jsonl`, alarmy i osiągalność SMTP, `auth_audit` w `log level` Samby (bez niego filtr agenta gubi nieudane logowania do Samby), `log-denied`
+zapory, `hidepid`, uprawnienia i sprzątanie po instalacji. Wynik `[ OK ]`/`[WARN]`/`[FAIL]` z podpowiedzią, kod wyjścia 1 przy FAIL.
+Ścieżki nadpisują zmienne `HP_ETC_SYSMON`, `HP_DATA_DIR`, `HP_CA_ANCHORS`, `HP_SMB_CONF`, `HP_AGENT_OVERRIDE`, `HP_URL`, `HP_AGENT_ID`. Test: `sh scripts/tests/doctor_test.sh`.
 
 ## Dodatek: powiązane dokumenty
 

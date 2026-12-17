@@ -133,6 +133,18 @@ const char *hp_classify(const char *operation, const unsigned char *content, siz
   return "unknown";
 }
 
+/* Linia logu warta osobnego raportu. Reszta (cron co minute, systemd, ...) zostaje tylko w lokalnym buforze dowodow.
+   shortcut: pominiete linie nigdzie nie sa liczone (tylko --dev je wypisuje); gdyby Samba nie logowala "Auth:", nieudane
+   logowania z check_ntlm_password/gensec nie zostalyby zgloszone, a na wabiku sa (log level = 1 auth:3 auth_audit:3). */
+int hp_log_relevant(const unsigned char *c, size_t n) {
+  /* Jedna nieudana proba to trzy linie Samby; kanoniczna jest "Auth: ...", te dwie sa jej duplikatami. */
+  if (has(c, n, "check_ntlm_password:") || has(c, n, "gensec_spnego_server_negTokenTarg_step")) return 0;
+  if (strcmp(hp_classify("append", c, n), "unknown")) return 1;
+  return has(c, n, "audit(") ||                                      /* auditd: komendy atakujacego (klucz hp_cmd) */
+         has(c, n, "session opened for user") || has(c, n, " sudo:") || has(c, n, " su:") ||
+         has(c, n, "crontab[");                                      /* edycja crontaba, trwalosc */
+}
+
 /* Pierwsza linia, w ktorej zachodzi predykat; zwraca wskaznik i dlugosc bez '\n'. */
 static const unsigned char *first_line(const unsigned char *c, size_t n, int (*pred)(const unsigned char *, size_t),
                                        size_t *len) {

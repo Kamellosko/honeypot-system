@@ -3,9 +3,12 @@
 #   sudo ./scripts/install-all.sh              # pierwsza instalacja albo aktualizacja
 #   sudo ./scripts/install-all.sh --samba      # wymuś ponowne skonfigurowanie wabika (SSH + Samba)
 #   sudo ./scripts/install-all.sh --no-samba   # pomiń wabika nawet przy pierwszej instalacji
+#   sudo ./scripts/install-all.sh --no-realism # pomiń ukrywanie procesów (hidepid=2)
 #
 # Kolejno: pakiety (tylko brakujące) -> jar serwera (tylko gdy brak) -> certyfikaty (tylko gdy brak)
-#          -> usługa serwera -> wabik Samba/SSH (tylko gdy jeszcze nie skonfigurowany) -> agent.
+#          -> usługa serwera -> wabik Samba/SSH (tylko gdy jeszcze nie skonfigurowany) -> agent
+#          -> hidepid=2 (zwykłe konta nie widzą procesów agenta i kolektora)
+#          -> strażnik portu kolektora (127.0.0.1:8443 odpowiada tylko root, sysmon i adminowi).
 # Każdy krok można powtarzać; aktualizacja nie rusza certyfikatów, ustawień alert.* ani wabika.
 #
 # Zmienne (opcjonalne):
@@ -20,10 +23,12 @@ set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 BUILD_USER="${SUDO_USER:-root}"
 SAMBA=auto
+REALISM=yes
 for a in "$@"; do
   case "$a" in
     --samba) SAMBA=yes ;;
     --no-samba) SAMBA=no ;;
+    --no-realism) REALISM=no ;;
     *) echo "Nieznana opcja: $a" >&2; exit 1 ;;
   esac
 done
@@ -84,7 +89,7 @@ fill_conf() {
   done
 }
 
-step "1/5 Pakiety"
+step "1/7 Pakiety"
 PKGS=(gcc make curl-devel openssl-devel libtdb-devel java-21-openjdk-devel maven jq rsync)
 MISSING=()
 for p in "${PKGS[@]}"; do rpm -q "$p" >/dev/null 2>&1 || MISSING+=("$p"); done
@@ -97,7 +102,7 @@ else
   dnf install -y "${MISSING[@]}" || { echo "dnf nie zainstalował pakietów (brak internetu?)" >&2; exit 1; }
 fi
 
-step "2/5 Serwer: jar i certyfikaty"
+step "2/7 Serwer: jar i certyfikaty"
 JAR="$REPO/server/target/honeypot-server.jar"
 if [ -f "$JAR" ]; then
   echo "jar jest: $JAR ($(date -r "$JAR" '+%F %T'))"
@@ -114,10 +119,10 @@ else
   (cd "$REPO/server" && as_user ./scripts/gen-certs.sh IP:127.0.0.1)
 fi
 
-step "3/5 Usługa serwera"
+step "3/7 Usługa serwera"
 "$REPO/scripts/install-server-service.sh"
 
-step "4/5 Wabik (SSH + Samba)"
+step "4/7 Wabik (SSH + Samba)"
 if [ "$SAMBA" = auto ]; then
   systemctl is-enabled smb >/dev/null 2>&1 && SAMBA=no || SAMBA=yes
   [ "$SAMBA" = no ] && echo "już skonfigurowany, pomijam (wymuś: --samba)"
@@ -140,7 +145,7 @@ if [ "$SAMBA" = yes ]; then
   esac
 fi
 
-step "5/5 Agent"
+step "5/7 Agent"
 OVERRIDE=/etc/systemd/system/sys-auditd.service.d/override.conf
 if [ -z "${AGENT_ID:-}" ] && [ -f "$OVERRIDE" ]; then
   AGENT_ID=$(sed -n 's/.*--id \([^ ]*\).*/\1/p' "$OVERRIDE" | head -n1)
@@ -148,10 +153,27 @@ fi
 AGENT_ID="${AGENT_ID:-$(hostname -s)}"
 AGENT_ID="$AGENT_ID" "$REPO/scripts/install-agent-service.sh" "$REPO/agent"
 
+step "6/7 Ukrycie procesów (hidepid)"
+if [ "$REALISM" = yes ]; then
+  "$REPO/scripts/setup-realism.sh"
+else
+  echo "pominięto (--no-realism)"
+fi
+
+step "7/7 Port kolektora tylko dla root, sysmon i admina"
+if [ "$REALISM" = yes ]; then
+  ADMIN_FOR_GUARD="${HP_ADMIN_USER:-$(source "$REPO/samba_structure/honeypot.conf" 2>/dev/null; echo "${HP_ADMIN_USER:-svc-admin}")}"
+  HP_ADMIN_USER="$ADMIN_FOR_GUARD" "$REPO/scripts/install-loopback-guard.sh" \
+    || echo "UWAGA: strażnik portu nie został zainstalowany (np. brak konta admina przy --no-samba); port 8443 jest otwarty dla wszystkich lokalnych kont." >&2
+else
+  echo "pominięto (--no-realism)"
+fi
+
 step "Sprawdzenie"
 sleep 3
 systemctl is-active sysmon-collector sys-auditd || true
 journalctl -u sysmon-collector -n 50 --no-pager | grep 'alert:' | tail -n1 || echo "alerty mailowe wyłączone (brak alert.* w /etc/sysmon/collector.properties)"
 echo
 echo "Gotowe: agent '$AGENT_ID'. Po ok. minucie powinien być online:"
-echo "  curl -s --cacert $REPO/server/certs/ca.crt https://127.0.0.1:8443/api/agents"
+echo "  sudo curl -s --cacert $REPO/server/certs/ca.crt https://127.0.0.1:8443/api/agents"
+echo "Pełna diagnostyka (po minucie, gdy agent już raportuje):  sudo HP_AGENT_ID=$AGENT_ID $REPO/scripts/doctor.sh"

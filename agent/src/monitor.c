@@ -1,5 +1,7 @@
 #define _GNU_SOURCE
 #include "monitor.h"
+#include "config.h"
+#include "event.h"
 #include "io.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -241,6 +243,9 @@ static int poll_logs(struct hp_monitor *m) {
             if (!report_failed) hp_scan_ack(m->scan, hit.src_ip);
           } else if (fwl == 1) {
             report_failed = 0;
+          } else if (newline && !hp_log_relevant(log->partial, log->partial_size)) {
+            report_failed = 0;   /* szum: bez raportu, linia zostaje w lokalnym buforze dowodow */
+            hp_dev_log("skip %s\n", log->path);
           } else {
             report_failed = hp_report_simple(m->store, "log", "append", log->path,
                                              newline ? NULL : "long_record_segment", log->partial, log->partial_size);

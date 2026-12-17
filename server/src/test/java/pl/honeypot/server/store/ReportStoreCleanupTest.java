@@ -75,6 +75,26 @@ class ReportStoreCleanupTest {
         return ids;
     }
 
+    @Test
+    void cleanupKeepsEvidenceOfAddressesThatOnceReachedAnAlertLevel() throws Exception {
+        List<String> lines = new ArrayList<>();
+        int id = 0;
+        for (int i = 0; i < 5; i++) {   // brute force 10 days ago: its 10-minute window is long gone, so it reads "contact" now
+            lines.add(line(++id, days(10).plusSeconds(i * 10), "a1", "append", failure("203.0.113.50")));
+        }
+        for (int p = 0; p < 3; p++) {   // fast enumeration (three ports within a minute) 10 days ago
+            lines.add(line(++id, days(10).plusSeconds(p), "a1", "tcp_connection_observed",
+                    ",\"connection\":{\"peer\":{\"ip\":\"203.0.113.51\"},\"local_port\":" + (20 + p) + "}"));
+        }
+        lines.add(line(++id, days(10), "a1", "append", ",\"event\":{\"type\":\"net.scan\",\"src\":{\"ip\":\"203.0.113.52\"}}"));
+        lines.add(line(++id, days(10), "a1", "tcp_connection_observed", conn("203.0.113.53")));   // plain contact: goes
+        write(lines);
+        ReportStore s = open();
+        JsonlLog.Rewritten r = s.cleanup(WEEK);
+        assertEquals(1, r.removed(), "only the plain contact is noise; scanners and brute-forcers are evidence");
+        assertEquals(Set.of(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L), idsOnDisk());
+    }
+
     private List<String> mixed() {
         List<String> lines = new ArrayList<>();
         lines.add(line(1, days(1), "a1", "heartbeat", HEARTBEAT));                       // noise

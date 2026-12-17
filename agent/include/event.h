@@ -23,6 +23,8 @@ struct hp_event {
 };
 
 const char *hp_classify(const char *operation, const unsigned char *content, size_t size);
+/* 1, gdy linia logu jest warta osobnego raportu; 0 dla szumu (cron, systemd...) i duplikatow linii Samby. */
+int hp_log_relevant(const unsigned char *content, size_t size);
 void hp_event_from_log(struct hp_event *e, const char *source, const char *operation,
                        const unsigned char *content, size_t size);
 void hp_event_scan(struct hp_event *e, const struct hp_scan_hit *hit);

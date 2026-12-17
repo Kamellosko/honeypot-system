@@ -26,7 +26,14 @@ SSH_KEY="${SSH_KEY:-/root/.ssh/id_ed25519}"
 
 [ -f "$SRC" ] || exit 0   # jeszcze brak zdarzeń
 
-# --append-verify: log tylko rośnie, więc dosyłamy końcówkę.
-exec rsync -a --append-verify \
+# Biezacy log moze SIE KURCZYC: serwer raz na dobe przepisuje go bez szumu, a logrotate (copytruncate) obcina go po
+# 200 MB. Z --append rsync pomija plik, gdy kopia jest dluzsza niz zrodlo, wiec po obcieciu nowe zdarzenia przestawalyby
+# dochodzic, az plik urosnie ponad stary rozmiar kopii. Zwykla kopia roznicowa zawsze konczy sie rownym plikiem
+# (rsync zapisuje do pliku tymczasowego i podmienia go, wiec kopia nigdy nie jest polowiczna).
+# Wysylamy tez zarchiwizowane pliki rotacji (events.jsonl.1, events.jsonl.2.gz ...): to, co rotacja wyniosla z biezacego
+# pliku, ma dalej trafic na druga maszyne.
+shopt -s nullglob
+files=("$SRC" "$SRC".[0-9]*)
+exec rsync -a \
   -e "ssh -i \"$SSH_KEY\" -o BatchMode=yes -o StrictHostKeyChecking=accept-new" \
-  "$SRC" "$REMOTE"
+  "${files[@]}" "$REMOTE"

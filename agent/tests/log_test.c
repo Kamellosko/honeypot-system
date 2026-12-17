@@ -36,16 +36,16 @@ int main(void) {
   char pending[512];
   snprintf(pending, sizeof(pending), "%s/pending", state);
   assert(chmod(pending, 0500) == 0);
-  f = fopen(log, "a"); assert(f); fputs("retry line\n", f); fclose(f);
+  f = fopen(log, "a"); assert(f); fputs("Failed password for retry\n", f); fclose(f);
   assert(hp_monitor_poll(&monitor, 0) != 0);
   assert(chmod(pending, 0700) == 0);
   assert(hp_monitor_poll(&monitor, 0) == 0);
   assert(hp_store_pending_count(&store) == 2);
   assert(rename(log, rotated) == 0);
-  f = fopen(log, "w"); assert(f); fputs("new file line\n", f); fclose(f);
+  f = fopen(log, "w"); assert(f); fputs("Failed password for newfile\n", f); fclose(f);
   assert(hp_monitor_poll(&monitor, 0) == 0);
   assert(hp_store_pending_count(&store) >= 4);
-  f = fopen(log, "w"); assert(f); fputs("x\n", f); fclose(f);
+  f = fopen(log, "w"); assert(f); fputs("Failed password for x\n", f); fclose(f);
   assert(hp_monitor_poll(&monitor, 0) == 0);
   assert(hp_store_pending_count(&store) >= 6);
   int before = hp_store_pending_count(&store);
@@ -58,7 +58,8 @@ int main(void) {
   counting = 1;
   assert(hp_monitor_poll(&monitor, 0) == 0);
   counting = 0;
-  assert(reads <= 8 && hp_store_pending_count(&store) == before + 2);
+  /* the first 64 KiB segment is always reported; the plain-text tail is noise now */
+  assert(reads <= 8 && hp_store_pending_count(&store) == before + 1);
   char truncated[256];
   snprintf(truncated, sizeof(truncated), "%s/truncate.log", dir);
   f = fopen(truncated, "w"); assert(f); fclose(f);
@@ -70,6 +71,7 @@ int main(void) {
   assert(hp_monitor_poll(&monitor, 0) == 0);
   before = hp_store_pending_count(&store);
   memset(fresh, 'n', 300); fresh[99] = fresh[199] = fresh[299] = '\n';
+  for (int i = 0; i < 3; i++) memcpy(fresh + 100 * i, "Failed password for ", 20);   /* relevant lines are reported */
   f = fopen(truncated, "w"); assert(f && fwrite(fresh, 1, 300, f) == 300 && !fclose(f));
   assert(hp_monitor_poll(&monitor, 0) == 0);
   /* possible_log_gap for the rewrite (size 300 > offset 100) plus three appended records */

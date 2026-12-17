@@ -94,7 +94,8 @@ GET /api/events?agent_id=&source=&limit=
 
 Najnowsze pierwsze; `limit` ≥ 1, domyślnie 100, maksymalnie 1000 (większa wartość jest obcinana do 1000).
 Każdy element to pełny raport z `event_id` i `received_at`. Serwer czyta plik zdarzeń od końca i
-zatrzymuje się po `limit` pasujących raportach, więc koszt nie zależy od rozmiaru całego pliku.
+zatrzymuje się po `limit` pasujących raportach albo po przejrzeniu 20 000 najnowszych, więc koszt nie zależy od rozmiaru
+całego pliku. Filtr `agent_id` / `source` szuka więc tylko wśród tych 20 000 najnowszych raportów.
 
 ## 4. Statystyki (serwer → dashboard)
 
