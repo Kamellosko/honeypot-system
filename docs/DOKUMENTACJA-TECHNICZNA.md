@@ -123,7 +123,7 @@ Wdrożenie jest **jednomaszynowe**: Samba, agent, kolektor i dashboard działaj�
 | `server/config/server.properties` | konfiguracja deweloperska |
 | `server/scripts/gen-certs.sh` | lokalne CA i certyfikat serwera, keystore PKCS12 |
 | `dashboard/` | `index.html`, `app.js`, `style.css` (statyczne, serwowane przez kolektor) |
-| `scripts/` | `install-all.sh`, `doctor.sh`, instalatory usług, `setup-realism.sh`, `setup-mail-host.sh`, `sync-events.sh` |
+| `scripts/` | `install-all.sh`, `doctor.sh`, instalatory usług, `setup-realism.sh`, `setup-lan-chatter.sh`, `setup-mail-host.sh`, `sync-events.sh` |
 | `samba_structure/` | **obowiązująca** persona „Dział Finansów": `honeypot.conf.example`, `setup-honeypot.sh` |
 | `docs/` | dokumentacja (ten plik, instrukcja wdrożenia, opisy historyczne, PDF) |
 
@@ -704,7 +704,7 @@ Cały „silnik wykrywania" po stronie agenta to szukanie podciągów w treści 
 | `heartbeat` | operacja `heartbeat` |
 | `unknown` | wszystko inne |
 
-Kolejność sprawdzania (`hp_classify` w `agent/src/event.c`): linia hooka PAM, `authentication_failure`, `authentication_success`,
+Kolejność sprawdzania (`hp_classify` w `agent/src/event.c`): linia hooka PAM, `authentication_failure`, `anonymous_session`, `authentication_success`,
 `access_denied`, `invalid_user`, `service_probe`, `samba_audit`, `heartbeat`. Linia z hasłem wygrywa więc z `Invalid user` z tej samej próby.
 Fragment kodu powyżej pokazuje pierwotną wersję z `snapshot.c`; obecnie klasyfikacja jest w `event.c`.
 
@@ -716,7 +716,8 @@ Odpowiadające typy w bloku `event` (schema v2):
 | `authentication_success` | `auth.success` | `ssh` / `smb` | |
 | `access_denied` | `auth.denied` | `smb` | użytkownik z `user [DOMENA]\[nazwa]` |
 | `invalid_user` | `auth.invalid_user` | `ssh` | nie liczy się jako nieudane logowanie (linia `Failed password` przychodzi osobno) |
-| `service_probe` | `net.probe` | `ssh` | IP brany po **ostatnim** ` from `; linia `kex_exchange_identification` nie ma IP (na Almie 10 adres jest w następnej linii, nie jest jeszcze łączony) |
+| `service_probe` | `net.probe` | `ssh` | IP brany po **ostatnim** ` from `; linia `kex_exchange_identification` nie ma IP, adres daje następna linia `Connection closed by IP port N` (bez `[preauth]` i bez nazwy konta), też klasyfikowana jako sonda |
+| `anonymous_session` | `auth.anonymous` | `smb` | udana sesja `[NT AUTHORITY]\[ANONYMOUS LOGON]`; wymaga `auth_audit:5` |
 
 Adres i port źródłowy przy `Invalid user` i sondzie są brane po ostatnim ` from ` w linii, bo nazwę użytkownika podaje atakujący
 i może ona zawierać fałszywe ` from <IP>`.
@@ -791,12 +792,15 @@ MAC jest widoczny tylko w obrębie jednej sieci L2; dla klienta zza routera jest
   w `event.c` (`parse_pam`): znacznik programu musi być 5. polem linii syslog (nazwa użytkownika w linii `sshd` jest kontrolowana
   przez atakującego, więc podrobiona linia `hp-pam:` nie tworzy zdarzenia), base64 dekodowany ściśle, hasło obcinane do 256 bajtów.
 - **`net.scan`.** `firewall-cmd --set-log-denied=all` zapisuje odrzucone pakiety do `/var/log/messages`. W `poll_logs` (`monitor.c`)
-  linie z logu o nazwie `messages` trafiają najpierw do `hp_scan_feed` (`scan.c`): linia zapory (5. pole `kernel:`, `PROTO=TCP`,
+  linie z logu o nazwie `messages` trafiają najpierw do `hp_scan_feed` (`scan.c`): linia zapory (5. pole `kernel:`, `PROTO=TCP` lub `UDP`,
   `SRC=`, `DST=`, `DPT=`) jest **konsumowana i nie tworzy osobnego raportu**. Tracker liczy różne porty na źródło (tablica
   1024 źródeł, wypieranie najstarszego); po 10 portach w 10 s powstaje jedno `net.scan`, a źródło jest wyciszane do końca okna
-  (`hp_scan_ack` po udanym zapisie raportu, więc nieudany zapis jest ponawiany). Linie jądra z `SRC=`/`DST=`/`PROTO=` innego protokołu niż TCP (UDP, ICMP, broadcasty) są konsumowane i nie liczą się do skanu, żeby
-  `--set-log-denied=all` nie zalewał serwera raportami. Skutek uboczny: pojedyncze odrzucone pakiety poniżej progu (i cały ruch
-  nie-TCP) nie zostawiają śladu. Wpięcie hooka w PAM robi `scripts/hp-pam-wire` (kopia z bieżącego pliku, weryfikacja przed
+  (`hp_scan_ack` po udanym zapisie raportu, więc nieudany zapis jest ponawiany). Drugi próg łapie powolny skan: 5 różnych portów w godzinie (bez pakietów ACK/RST, które zostają po zamkniętych połączeniach).
+  Szybki skan zgłoszony raz nie daje drugiego raportu jako powolny. Krótka seria 5–9 portów zostanie zgłoszona dopiero z następnym pakietem po 10 s.
+  UDP liczy się tylko, gdy pakiet jest wysłany wprost do maszyny. Nie liczą się rozgłoszenia i multicast (Windows) ani odpowiedzi z portów DNS/NTP/mDNS/NetBIOS itp. na port ≥ 32768.
+  Linie ze znacznikiem `HP-NBNS` (137/udp) i `HP-PING` (ICMP) z reguł zapory dają `net.nbns_query` i `net.ping`, najwyżej raz na godzinę na źródło.
+  Skan `nmap -sn` z tej samej podsieci używa tylko ARP i **nie jest wykrywany**. Pozostałe linie jądra z `SRC=`/`DST=`/`PROTO=` są konsumowane i nie liczą się do skanu, żeby
+  `--set-log-denied=all` nie zalewał serwera raportami. Skutek uboczny: pojedyncze odrzucone pakiety poniżej progu nie zostawiają śladu. Wpięcie hooka w PAM robi `scripts/hp-pam-wire` (kopia z bieżącego pliku, weryfikacja przed
   zapisem); zastępuje podstawkę `password-auth`, więc znikają m.in. `pam_sss` i `pam_faildelay` (sonda B9). Próg i okno to stałe w `scan.h` (bez konfiguracji w czasie działania); stan trackera
   zeruje się przy zmianie źródeł logów (nowy monitor w `main.c`).
 
@@ -1673,6 +1677,8 @@ więc **każde zdalne IP** widziane w połączeniach lub nieudanych logowaniach 
 | `event.type: net.scan` | `event.src.ip` | flaga `scanned` (skan wykryty przez agenta) |
 | `event.type: net.probe` | `event.src.ip` | flaga `probed` (nie jest nieudanym logowaniem ani połączeniem) |
 | `event.type: auth.invalid_user` | `event.src.ip` | licznik `invalid_users` (nie jest nieudanym logowaniem) |
+| `event.type: net.nbns_query`, `auth.anonymous`, `net.ping` | `event.src.ip` | flagi `nbns_query`, `anonymous_session`; ping to tylko kontakt |
+| `auth.failure`, `auth.invalid_user`, `auth.attempt` z `event.user.name` | `event.src.ip` | różne konta w 60 min (`accounts_1h`, poziom `spray`) |
 | `auth.failure`, `auth.invalid_user`, `auth.attempt` z `event.user.name` z `detection.confirm.accounts` | `event.src.ip` | flaga `decoy_attempt` |
 
 Raporty v2 biorą adres z `event.src.ip`; `network_context.endpoints[0]` jest zapasem dla raportów v1.
@@ -1702,9 +1708,10 @@ Dla każdego IP trzymane są liczniki łączne oraz okna przesuwne (znaczniki cz
 ```java
         return s.confirmed ? "confirmed"
                 : (s.decoyAttempt || s.breadcrumbRead) ? "bait"
+                : accounts(s, now) >= SPRAY_THRESHOLD ? "spray"
                 : fails >= FAIL_THRESHOLD ? "brute_force"
                 : (distinctPorts(s, now) >= PORT_SCAN_THRESHOLD || s.scanned) ? "fast_enum"
-                : (s.authFailures > 0 || s.probed || s.invalidUsers > 0) ? "suspicious"
+                : (s.authFailures > 0 || s.probed || s.invalidUsers > 0 || s.nbnsQuery || s.anonymousSession) ? "suspicious"
                 : "contact";
 ```
 
@@ -1712,10 +1719,11 @@ Dla każdego IP trzymane są liczniki łączne oraz okna przesuwne (znaczniki cz
 |---|---|---|---|---|
 | `confirmed` | POTWIERDZONY | udane logowanie na konto z `detection.confirm.accounts` | pewny atak: hasło tego konta nie jest do zgadnięcia, leży tylko w okruszku | tak |
 | `bait` | PRZYNĘTA | próba logowania na konto-przynętę (także z błędnym hasłem) albo odczyt okruszka | atakujący przeszukał udziały i znalazł przynętę | tak |
+| `spray` | SPRAYING | ≥ 4 różne konta z jednego IP w 60 min | to samo hasło na wielu kontach; Windows sam próbuje zwykle 2 kont | tak |
 | `brute_force` | BRUTE FORCE | ≥ 5 nieudanych logowań (w tym `auth.denied`) z jednego IP w 10 min | zgadywanie haseł | tak |
 | `fast_enum` | SKANER | ≥ 3 różne porty lokalne z jednego IP w 60 s albo `net.scan` od agenta | skan portów (zwykły klient Windows dotyka tylko 445/139) | tak |
-| `suspicious` | PODEJRZANY | ≥ 1 nieudane logowanie, sonda usługi (`net.probe`) albo nieistniejące konto | warte uwagi | nie |
-| `contact` | kontakt | samo połączenie | szum lub wczesny kontakt | nie |
+| `suspicious` | PODEJRZANY | ≥ 1 nieudane logowanie, sonda usługi (`net.probe`), nieistniejące konto, zapytanie NetBIOS albo sesja anonimowa | warte uwagi | nie |
+| `contact` | kontakt | samo połączenie lub ping | szum lub wczesny kontakt | nie |
 
 Lista jest sortowana malejąco po poziomie, przy remisie po `last_seen`. Okna liczone są względem chwili zapytania, więc stary atak sprzed godziny ma `failures_10m = 0`
 i spada do `suspicious`/`contact`, mimo że `auth_failures` (licznik łączny) pozostaje wysoki.
@@ -1729,7 +1737,9 @@ i spada do `suspicious`/`contact`, mimo że `auth_failures` (licznik łączny) p
     "connections": 0, "auth_failures": 5, "events": 5,
     "failures_10m": 5, "events_1m": 5, "distinct_ports": 1,
     "confirmed": false, "breadcrumb_read": false, "last_operation": "append",
-    "probed": false, "invalid_users": 0, "decoy_attempt": false }
+    "probed": false, "invalid_users": 0, "decoy_attempt": false,
+    "last_brute_force": "2026-11-11T12:51:25Z", "accounts_1h": 1, "nbns_query": false, "anonymous_session": false,
+    "stages": { "login": "2026-11-11T12:51:20Z" } }
 ]
 ```
 
@@ -1737,7 +1747,8 @@ i spada do `suspicious`/`contact`, mimo że `auth_failures` (licznik łączny) p
 
 - `breadcrumb_read` działa tylko przy włączonym `full_audit` w Sambie (agent nie widzi odczytów plików).
 - Zdarzenia `share` (zapis pliku) nie niosą adresu klienta, więc aktywności na plikach nie da się przypisać do IP w tej tabeli. Powiązanie jest tylko w `evidence[]` raportu zmiany pliku.
-- Sonda SSH zapisana jako `kex_exchange_identification:` (Alma 10) nie ma adresu w tej samej linii, więc nie trafia do tabeli atakujących.
+- `nmap -sn` z tej samej podsieci (sam ARP) nie jest widoczny. Lista udziałów po zalogowaniu i RID brute nie są rozróżniane od zwykłego Windowsa.
+- Odpowiedź na rozgłoszenie `nmbd` z portu 137 wygląda jak zapytanie NetBIOS i może dać `suspicious` (bez maila).
 - Korelacja „odczyt okruszka → logowanie `backup_srv`" nie jest łączona w jedną historię: oba sygnały są niezależnymi flagami (`breadcrumb_read`, `confirmed`).
 
 ### 7.6 Alarmy e-mail
@@ -1746,7 +1757,7 @@ Pakiet `pl.honeypot.server.alert`; włączane kluczem `alert.enabled=true` (rozd
 
 - **Kiedy.** Mail od razu, gdy adres wejdzie na nowy poziom alertowy; dalsze zdarzenia tego adresu czekają `alert.cooldown_minutes` (domyślnie 10) i idą razem; wyższy poziom omija cooldown. Zegar co `3600 / alert.max_per_hour` s (domyślnie 60 s) wysyła zaległe wpisy, których cooldown minął. Limit `alert.max_per_hour` liczy maile w ostatniej godzinie; nadmiar czeka w buforze.
   `ReportStore` po każdym przyjętym raporcie liczy poziom adresów, których raport dotyczył, i dla każdego adresu na poziomie z `ALERT_LEVELS`
-  (`fast_enum`, `brute_force`, `bait`, `confirmed`) woła `AlertSink.activity(AlertNotice)`. Adresy `suspicious` i `contact` nie trafiają do maili.
+  (`fast_enum`, `brute_force`, `spray`, `bait`, `confirmed`) woła `AlertSink.activity(AlertNotice)`. Adresy `suspicious` i `contact` nie trafiają do maili.
   `AlertNotice.newLevel` oznacza pierwsze wejście adresu na dany poziom (w mailu: „NOWY INCYDENT"). Atak trwający dalej trafia do kolejnych maili.
 - **Start.** Raporty wczytywane z `events.jsonl` nie trafiają do maili; ustawiają tylko poziom „widziany", więc po restarcie trwający atak
   nie jest drugi raz oznaczany jako „NOWY INCYDENT".
@@ -1834,9 +1845,10 @@ async function refresh() {
 - **Pasek stanu:** liczba agentów online/wszystkich, liczba zdarzeń, liczba źródeł, sześć najczęstszych rodzajów zdarzeń z `by_event_kind`
   (np. „SSH · nieudane logowanie", bez heartbeat); starszy serwer bez tego pola: sześć najczęstszych klasyfikacji.
 - **Agenci:** tabela stanu (`● online` / `○ offline`), czas ostatniego raportu, liczba raportów, ostatnia operacja.
-- **Atakujący:** dane z `/api/attackers`: adres IP, ocena jako znaczek (POTWIERDZONY, PRZYNĘTA, BRUTE FORCE: czerwone; SKANER, PODEJRZANY: żółte),
+- **Atakujący:** dane z `/api/attackers`: adres IP, ocena jako znaczek (POTWIERDZONY, PRZYNĘTA, SPRAYING, BRUTE FORCE: czerwone; SKANER, PODEJRZANY: żółte),
   nieudane logowania (łącznie i w 10 min), sygnały (skan, sonda usługi, nieistniejące konta, próba na konto-przynętę, odczyt przynęty), pierwsze
   i ostatnie wystąpienie; obok niższej niż brute force oceny (albo po wygaśnięciu okna 10 min) stoi dodatkowy znaczek BRUTE FORCE z czasem `last_brute_force`. Adresy z samym połączeniem są tylko zliczone. Kliknięcie IP wpisuje go do wyszukiwarki dziennika.
+  Przycisk „oś czasu" rozwija etapy ataku z `stages`: kontakt, rekonesans, logowanie, przynęta, przejęcie.
 - **Dziennik zdarzeń:** tabela z filtrami (źródło, agent, limit, szukanie tekstu, „ukryj szum (unknown)" domyślnie włączone, „ukryj heartbeat"), grupowana po dniach.
   Powtórzone identyczne nieudane logowania (ten sam typ, serwis, IP, login i hasło, przerwa do 10 min) składają się w jeden wiersz z licznikiem; linie Samby bez adresu grupują się po pliku logu klienta. Log trzyma każdy raport, grupuje tylko widok.
   Wiersze z błędem lub `complete=false` są widoczne zawsze, nawet przy filtrach (luki w obserwacji nie mogą zniknąć).
@@ -1948,7 +1960,7 @@ AUDIT_VFS='vfs objects = full_audit
 | `Archiwum$` | `@finanse`, odczyt, `browseable = no` | ukryty; zawiera okruszek `IT/kopia_zapasowa.sh` |
 | `Zarzad` | `@zarzad` (nikt), odczyt | widoczny, ale odmawia dostępu |
 
-Globalnie: `map to guest = Never` (zły login daje `NT_STATUS_LOGON_FAILURE`, a nie cichego gościa), `log level = 1 auth:3 auth_audit:3`, drukarki wyłączone.
+Globalnie: `map to guest = Never` (zły login daje `NT_STATUS_LOGON_FAILURE`, a nie cichego gościa), `log level = 1 auth:3 auth_audit:5` (poziom 5 zapisuje też sesje anonimowe), drukarki wyłączone.
 Nazwy operacji `full_audit:success` muszą istnieć w danej wersji Samby (`fdopendir mkdirat unlinkat open openat read pread write pwrite renameat`
 działają w Samba 4.23 z Almy 9.8); stare nazwy `opendir`, `mkdir`, `unlink`, `rename` powodują `NT_STATUS_UNSUCCESSFUL` przy każdym udziale.
 
@@ -1994,9 +2006,13 @@ mk "$BASE/Archiwum/IT/README.txt" 240 "root:$HP_SMB_GROUP" 'Skrypty kopii zapaso
   baner przed logowaniem, MOTD z notką działu IT; `svc-admin` tylko kluczem. Linie `Failed password` / `Accepted ...` trafiają do `/var/log/secure`, który agent czyta.
 - **auditd:** reguły `execve` dla `auid>=1000` (klucz `hp_cmd`), plugin `syslog` przekazuje je do `/var/log/messages` (best-effort). Pozwala to zobaczyć komendy wykonywane przez
   `backup_srv`, który ma prawdziwą powłokę.
-- **Firewall:** tylko `ssh` (port odczytany z `sshd -T`) i `samba` (+ `3702/udp` dla `wsdd`), pozostałe usługi usuwane ze strefy.
+- **Firewall:** tylko `ssh` (port odczytany z `sshd -T`) i `samba` (+ `3702/udp` i `5357/tcp` dla `wsdd`), pozostałe usługi usuwane ze strefy.
 - **SELinux:** `samba_share_t` na `/srv/samba`, `samba_export_all_rw/ro`, jawna etykieta `var_log_t` dla `audit.log`, żeby `rsyslog` mógł pisać do katalogu Samby.
-- **WS-Discovery (`wsdd`):** wabik jest widoczny w „Sieci" Windows; szum Windows (np. porty 3702, 445, 139) nie może być liczony jako skan, stąd próg `fast_enum` na różnych portach.
+- **WS-Discovery (`wsdd`):** wabik jest widoczny w „Sieci" Windows; szum Windows (np. porty 3702, 445, 139) nie może być liczony jako skan, stąd próg `fast_enum` na różnych portach. Port 5357 (opis serwera,
+  który Windows pobiera przy otwarciu „Sieci") jest zwykłym połączeniem, ale nie liczy się do progu 3 portów.
+- **Ruch w sieci** (`scripts/setup-lan-chatter.sh`, `HP_LAN_CHATTER`): timer `db-check.timer` pyta rozgłoszeniem NetBIOS (`nmblookup`) o host z `HP_FAKE_DB_HOST`,
+  w dni robocze 8–15 co 4–20 min, poza tym co ok. 2 godziny. To ten sam host co w `.bash_history` konta `backup_srv`; nie może istnieć w sieci.
+  Odpowiedzi z portu 137 na port ≥ 32768 agent pomija, żeby odpowiadający host nie wyglądał na skanera.
 
 ### 9.5 „Oznaki życia"
 

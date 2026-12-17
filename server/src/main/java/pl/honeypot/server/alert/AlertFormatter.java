@@ -20,12 +20,14 @@ public final class AlertFormatter {
     private static final Map<String, String> LABELS = Map.of(
             "confirmed", "POTWIERDZONY",
             "bait", "PRZYNĘTA",
+            "spray", "PASSWORD SPRAYING",
             "brute_force", "BRUTE FORCE",
             "fast_enum", "SKANER");
-    private static final Map<String, Integer> RANK = Map.of("confirmed", 4, "bait", 3, "brute_force", 2, "fast_enum", 1);
+    private static final Map<String, Integer> RANK = Map.of("confirmed", 5, "bait", 4, "spray", 3, "brute_force", 2, "fast_enum", 1);
     private static final Map<String, String> ADVICE = Map.of(
             "confirmed", "Ktoś zalogował się na konto-przynętę. Sprawdź na dashboardzie, co robił po zalogowaniu (pliki, połączenia).",
             "bait", "Adres użył przynęty: próbował zalogować się na konto-przynętę albo odczytał plik-przynętę. Sprawdź dashboard.",
+            "spray", "Próby haseł na wielu kontach naraz. Sprawdź źródło i czy te same konta nie są atakowane na innych serwerach.",
             "brute_force", "Zgadywanie haseł. Jeśli to Twój własny test, możesz zignorować; w przeciwnym razie sprawdź źródło.",
             "fast_enum", "Skan portów albo wiele portów w krótkim czasie (rozpoznanie sieci). Obserwuj dalszą aktywność tego adresu.");
     private static final Map<String, String> EVENTS = Map.ofEntries(
@@ -36,6 +38,9 @@ public final class AlertFormatter {
             Map.entry("auth.denied", "odmowa dostępu"),
             Map.entry("net.scan", "skan portów"),
             Map.entry("net.probe", "sonda usługi"),
+            Map.entry("auth.anonymous", "sesja anonimowa"),
+            Map.entry("net.nbns_query", "zapytanie NetBIOS"),
+            Map.entry("net.ping", "ping"),
             Map.entry("net.connection", "połączenie TCP"),
             Map.entry("file.change", "zmiana pliku"),
             Map.entry("samba.audit", "audyt Samby"));

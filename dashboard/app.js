@@ -15,6 +15,8 @@ let lastSignature = "";
 let lastOk = "";
 let currentJson = "";
 let drawerOpener = null;
+let lastAttackers = [];
+const openTimelines = new Set();   // IPs whose attack timeline is unfolded; survives the periodic re-render
 let threatByIp = new Map();   // ip -> threat from /api/attackers, for badges in the event log
 
 function esc(s) {
@@ -79,6 +81,9 @@ const EVENT_LABELS = {
   "auth.denied": "odmowa dostępu",
   "net.scan": "skan portów",
   "net.probe": "sonda usługi (np. nmap -sV)",
+  "net.nbns_query": "zapytanie NetBIOS (np. nbtscan)",
+  "net.ping": "ping",
+  "auth.anonymous": "sesja anonimowa",
   "net.connection": "połączenie TCP",
   "file.change": "zmiana pliku",
   "samba.audit": "audyt Samby",
@@ -89,7 +94,7 @@ const EVENT_LABELS = {
   "system.unknown": "nieznane",
 };
 const TYPE_DANGER = ["auth.failure", "auth.attempt", "auth.denied", "net.scan", "net.probe", "file.change"];
-const TYPE_WARN = ["auth.success", "auth.invalid_user", "net.connection", "samba.audit",
+const TYPE_WARN = ["auth.success", "auth.invalid_user", "net.connection", "samba.audit", "net.nbns_query", "auth.anonymous",
   "system.observation_gap", "system.source_unavailable"];
 
 // "SSH · nieudane logowanie" from type + service; null service gives just the name.
@@ -117,9 +122,10 @@ function eventTone(r) {
 const THREATS = {
   confirmed: { label: "POTWIERDZONY", tone: "danger", hint: "zalogował się na konto-wabik" },
   bait: { label: "PRZYNĘTA", tone: "danger", hint: "próba na konto-przynętę albo odczyt pliku-przynęty" },
+  spray: { label: "SPRAYING", tone: "danger", hint: "próby na 4+ różnych kontach w godzinę" },
   brute_force: { label: "BRUTE FORCE", tone: "danger", hint: "5+ nieudanych logowań w 10 min" },
-  fast_enum: { label: "SKANER", tone: "warn", hint: "skan portów albo 3+ porty w minutę" },
-  suspicious: { label: "PODEJRZANY", tone: "warn", hint: "nieudane logowanie, sonda usługi albo nieistniejące konto" },
+  fast_enum: { label: "SKANER", tone: "warn", hint: "skan portów (także UDP i powolny) albo 3+ porty w minutę" },
+  suspicious: { label: "PODEJRZANY", tone: "warn", hint: "nieudane logowanie, nieistniejące konto, sonda usługi, zapytanie NetBIOS albo sesja anonimowa" },
   contact: { label: "kontakt", tone: "info", hint: "samo połączenie" },
 };
 
@@ -272,7 +278,20 @@ function bruteTag(a) {
   return ` ${threatBadge("brute_force")} <span class="sub" title="${esc(fmtTime(a.last_brute_force))}">${relTime(a.last_brute_force)}</span>`;
 }
 
+// Stages of an attack from /api/attackers "stages" (first moment of each), in order.
+const STAGES = [["contact", "kontakt"], ["recon", "rekonesans"], ["login", "logowanie"],
+  ["bait", "przynęta"], ["takeover", "przejęcie"]];
+
+function timelineRow(a) {
+  const steps = STAGES.map(([key, name]) => {
+    const at = a.stages[key];
+    return `<li class="${at ? "reached" : ""}"><b>${name}</b> <span class="sub">${at ? fmtTime(at) : "–"}</span></li>`;
+  });
+  return `<tr class="timeline"><td colspan="6"><ol>${steps.join("")}</ol></td></tr>`;
+}
+
 function renderAttackers(list) {
+  lastAttackers = list;
   threatByIp = new Map(list.map((a) => [a.ip, a.threat]));
   const body = el("attackers");
   const shown = list.filter((a) => a.threat !== "contact");
@@ -291,15 +310,21 @@ function renderAttackers(list) {
     if (a.threat === "fast_enum" && a.distinct_ports < 3) signals.push("skan portów");
     if (a.probed) signals.push("sonda usługi");
     if (a.invalid_users) signals.push(`${esc(a.invalid_users)}× nieistniejące konto`);
+    if (a.accounts_1h >= 4) signals.push(`${esc(a.accounts_1h)} kont w godzinę`);
+    if (a.nbns_query) signals.push("zapytanie NetBIOS");
+    if (a.anonymous_session) signals.push("sesja anonimowa SMB");
     const tone = (THREATS[a.threat] || {}).tone || "info";
+    const open = openTimelines.has(a.ip);
+    const toggle = a.stages   // older server: no stages, no button
+      ? ` <button type="button" class="stages" data-stages="${esc(a.ip)}" aria-expanded="${open}">oś czasu</button>` : "";
     return `<tr class="row-${tone}">
       <td>${ipTag(a.ip, null, false)}${a.mac ? ` <span class="sub">${esc(a.mac)}</span>` : ""}</td>
       <td>${threatBadge(a.threat)}${bruteTag(a)}</td>
       <td>${esc(a.auth_failures)} <span class="sub">(${esc(a.failures_10m)} w 10 min)</span></td>
-      <td>${signals.join(", ") || "<span class='sub'>—</span>"}</td>
+      <td>${signals.join(", ") || "<span class='sub'>—</span>"}${toggle}</td>
       <td>${relTime(a.first_seen)}</td>
       <td>${relTime(a.last_seen)} <span class="sub">${fmtTime(a.last_seen)}</span></td>
-    </tr>`;
+    </tr>${toggle && open ? timelineRow(a) : ""}`;
   });
   if (contacts) rows.push(`<tr><td colspan='6' class='empty'>+ ${contacts} adresów z samym połączeniem</td></tr>`);
   body.innerHTML = rows.join("");
@@ -529,6 +554,15 @@ el("filter-text").addEventListener("input", () => { clearTimeout(typing); typing
 el("auto").addEventListener("change", scheduleAuto);
 
 el("attackers").addEventListener("click", (e) => {
+  const t = e.target.closest("button.stages");
+  if (t) {
+    const ip = t.dataset.stages;
+    if (!openTimelines.delete(ip)) openTimelines.add(ip);
+    renderAttackers(lastAttackers);
+    const again = [...el("attackers").querySelectorAll("button.stages")].find((x) => x.dataset.stages === ip);
+    if (again) again.focus();   // the re-render replaced the pressed button
+    return;
+  }
   const b = e.target.closest("button.ip");
   if (b) filterByIp(b.dataset.ip);
 });

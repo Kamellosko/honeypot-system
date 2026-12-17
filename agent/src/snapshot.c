@@ -453,13 +453,16 @@ int hp_report_simple(struct hp_store *s, const char *source, const char *operati
 
 int hp_report_scan(struct hp_store *s, const struct hp_scan_hit *hit) {
   char filename[80];
-  FILE *out = report_begin(s, "network", "port_scan_detected", "", filename);
+  int nbns = !strcmp(hit->kind, "nbns"), ping = !strcmp(hit->kind, "ping");
+  FILE *out = report_begin(s, "network", nbns ? "nbns_query_observed" : ping ? "ping_observed" : "port_scan_detected",
+                           "", filename);
   if (!out) return -1;
   struct hp_event event;
   hp_event_scan(&event, hit);
   hp_event_write(out, &event);
-  fputs(",\"metadata\":{},\"analysis\":{\"classification\":\"port_scan\",\"actor\":null},"
-        "\"evidence\":[],\"content_changes\":null,\"complete\":true,\"error\":null", out);
+  fprintf(out, ",\"metadata\":{},\"analysis\":{\"classification\":\"%s\",\"actor\":null},",
+          nbns ? "nbns_query" : ping ? "ping" : "port_scan");
+  fputs("\"evidence\":[],\"content_changes\":null,\"complete\":true,\"error\":null", out);
   return report_end(s, out, filename);
 }
 

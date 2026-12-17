@@ -20,7 +20,7 @@ class AlertFormatterTest {
 
     private static AlertNotice notice(String ip, String threat, boolean newLevel, String type, String user) {
         AttackerView v = new AttackerView(ip, null, threat, "2026-11-26T09:58:00Z", "2026-11-26T10:00:00Z",
-                0, 6, 6, 5, 5, 0, false, false, "append", false, 0, false, null);
+                0, 6, 6, 5, 5, 0, false, false, "append", false, 0, false, null, 0, false, false, java.util.Map.of());
         return new AlertNotice("fs", v, "powód", newLevel,
                 type == null ? null : new AlertNotice.Recent("2026-11-26T10:00:30Z", type, "ssh", user, 22));
     }

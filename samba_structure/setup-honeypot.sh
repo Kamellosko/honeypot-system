@@ -141,7 +141,7 @@ cat > /etc/samba/smb.conf <<EOF
    map to guest = Never
    log file = /var/log/samba/log.%m
    max log size = 5000
-   log level = 1 auth:3 auth_audit:3
+   log level = 1 auth:3 auth_audit:5
    load printers = no
    printing = bsd
    printcap name = /dev/null
@@ -302,12 +302,28 @@ if command -v firewall-cmd >/dev/null 2>&1; then
   SSHP="$(sshd -T 2>/dev/null | awk '/^port /{print $2; exit}')"; SSHP="${SSHP:-22}"
   firewall-cmd --permanent --zone="$ZONE" --add-service=samba >/dev/null
   firewall-cmd --permanent --zone="$ZONE" --add-port="$SSHP/tcp" >/dev/null
-  [ "${HP_ENABLE_WSDD:-no}" = "yes" ] && firewall-cmd --permanent --zone="$ZONE" --add-port=3702/udp >/dev/null || true
+  # wsdd: 3702/udp to ogloszenia, 5357/tcp to opis serwera, ktory Windows pobiera, zanim pokaze go w "Sieci"
+  if [ "${HP_ENABLE_WSDD:-no}" = "yes" ]; then
+    firewall-cmd --permanent --zone="$ZONE" --add-port=3702/udp --add-port=5357/tcp >/dev/null || true
+  fi
   for s in $(firewall-cmd --permanent --zone="$ZONE" --list-services); do
     case "$s" in ssh|samba|dhcpv6-client) ;; *) firewall-cmd --permanent --zone="$ZONE" --remove-service="$s" >/dev/null ;; esac
   done
   # logowanie odrzuconych pakietow do dziennika jadra (/var/log/messages): agent liczy z nich skany portow (net.scan)
   firewall-cmd --set-log-denied=all >/dev/null
+  # Ruch przepuszczany, ale zapisywany (agent: net.nbns_query, net.ping). Reguly tylko loguja, niczego nie blokuja.
+  # NBNS tylko na adresy tej maszyny, bez rozgloszen Windows: po zmianie IP uruchom skrypt ponownie.
+  firewall-cmd --permanent --zone="$ZONE" --list-rich-rules | while IFS= read -r rule; do
+    case "$rule" in *HP-NBNS*|*HP-PING*) firewall-cmd --permanent --zone="$ZONE" --remove-rich-rule="$rule" >/dev/null ;; esac
+  done
+  for ip in $(ip -4 -o addr show scope global | awk '{ split($4, a, "/"); print a[1] }'); do
+    firewall-cmd --permanent --zone="$ZONE" --add-rich-rule="rule family=\"ipv4\" destination address=\"$ip\" port port=\"137\" protocol=\"udp\" log prefix=\"HP-NBNS \" level=\"info\" limit value=\"60/m\" accept" >/dev/null \
+      || echo "   UWAGA: brak reguly HP-NBNS dla $ip (zapytania NetBIOS nie beda wykrywane)" >&2
+  done
+  for icmp in echo-request timestamp-request; do
+    firewall-cmd --permanent --zone="$ZONE" --add-rich-rule="rule family=\"ipv4\" icmp-type name=\"$icmp\" log prefix=\"HP-PING \" level=\"info\" limit value=\"60/m\" accept" >/dev/null \
+      || echo "   UWAGA: brak reguly HP-PING dla $icmp (pingi nie beda wykrywane)" >&2
+  done
   firewall-cmd --reload >/dev/null
 fi
 
@@ -315,6 +331,10 @@ echo ">> [3] Start usług Samby (+ wsdd)"
 systemctl enable smb nmb
 systemctl restart smb nmb
 [ "${HP_ENABLE_WSDD:-no}" = "yes" ] && (systemctl enable --now wsdd 2>/dev/null || echo "   (uruchom wsdd ręcznie po instalacji pakietu)")
+
+echo ">> [8] Ruch w sieci (zapytania o ${HP_FAKE_DB_HOST:-?})"
+HP_LAN_CHATTER="${HP_LAN_CHATTER:-yes}" HP_FAKE_DB_HOST="${HP_FAKE_DB_HOST:-}" "$HERE/../scripts/setup-lan-chatter.sh" \
+  || echo "   UWAGA: ruch w sieci nie został włączony" >&2
 
 echo
 echo "GOTOWE. Następnie (osobno, zgodnie z ustaleniami):"

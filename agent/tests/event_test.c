@@ -111,6 +111,32 @@ int main(void) {
   LOG(e, "sshd[3]: error: kex_exchange_identification: Connection closed by remote host");
   assert(!strcmp(e.type, "net.probe") && !e.src_ip[0]);
 
+  /* nmap -sV: po odebraniu banera sshd podaje adres dopiero w osobnej linii "Connection closed by IP port N" */
+  LOG(e, "Nov 20 12:00:00 honey sshd[3]: Connection closed by 198.51.100.4 port 61002");
+  assert(!strcmp(e.type, "net.probe") && !strcmp(e.service, "ssh") && !strcmp(e.src_ip, "198.51.100.4") && e.src_port == 61002);
+  LOG(e, "Nov 20 12:00:00 honey sshd-session[3]: Connection reset by 2001:db8::5 port 61003\n");
+  assert(!strcmp(e.type, "net.probe") && !strcmp(e.src_ip, "2001:db8::5") && e.src_port == 61003);
+  /* zwykly klient (po wymianie kluczy albo z kontem) i tekst podrobiony w nazwie konta to nie sonda */
+  LOG(e, "Nov 20 12:00:00 honey sshd[3]: Connection closed by 198.51.100.4 port 61002 [preauth]");
+  assert(!strcmp(e.type, "log.entry"));
+  LOG(e, "Nov 20 12:00:00 honey sshd[3]: Connection closed by authenticating user bob 198.51.100.4 port 61002");
+  assert(!strcmp(e.type, "log.entry"));
+  LOG(e, "Nov 20 12:00:00 honey sshd[3]: Disconnected from user sshd[3]: Connection closed by 9.9.9.9 port 1");
+  assert(!strcmp(e.type, "log.entry"));
+
+  /* Samba: sesja anonimowa (enum4linux, smbclient -N) to nie udane logowanie */
+#define ANON "  Auth: [SMB2,(null)] user []\\[] at [Wed, 16 Dec 2026 12:00:00.000000 CET] with [NTLMv2] status [NT_STATUS_OK] " \
+             "workstation [KALI] remote host [ipv4:192.0.2.8:49282] became [NT AUTHORITY]\\[ANONYMOUS LOGON] [S-1-5-7]. " \
+             "local host [ipv4:10.0.0.2:445] \n"
+  LOG(e, ANON);
+  assert(!strcmp(e.type, "auth.anonymous") && !strcmp(e.service, "smb") && !strcmp(e.severity, "medium"));
+  assert(!strcmp(e.src_ip, "192.0.2.8") && !e.user[0]);
+  assert(REL(ANON));
+  LOG(e, "  Auth: [SMB2,(null)] user [W]\\[bob] at [x] with [NTLMv2] status [NT_STATUS_OK] workstation [X] remote host "
+         "[ipv4:192.0.2.8:1] became [W]\\[bob] [S-1-5-21-1]. local host [ipv4:10.0.0.2:445]");
+  assert(!strcmp(e.type, "auth.success") && !strcmp(e.user, "bob"));
+  assert(!REL("  Successful AuthZ: [SMB2,NTLMSSP] user [NT AUTHORITY]\\[ANONYMOUS LOGON] [S-1-5-7] at [x] Remote host [ipv4:192.0.2.8:1] local host [ipv4:10.0.0.2:445]\n"));
+
   /* Samba: odmowa dostepu -> auth.denied, serwis smb */
   LOG(e, "Auth: [SMB2,(null)] user [DOM]\\[guest] at [x] status [NT_STATUS_ACCESS_DENIED] remote host [ipv4:192.0.2.8:49282]");
   assert(!strcmp(e.type, "auth.denied") && !strcmp(e.service, "smb") && !strcmp(e.user, "guest"));
@@ -233,6 +259,12 @@ int main(void) {
   assert(!strcmp(cJSON_GetObjectItem(cJSON_GetObjectItem(ev, "dst"), "ip")->valuestring, "10.0.0.2"));
   assert(IS_NULL(cJSON_GetObjectItem(ev, "credential")));
   cJSON_Delete(j);
+
+  struct hp_scan_hit nbns = { "192.0.2.50", "10.0.0.2", 1, "nbns", 3600 }, ping = { "192.0.2.50", "10.0.0.2", 1, "ping", 3600 };
+  hp_event_scan(&e, &nbns);
+  assert(!strcmp(e.type, "net.nbns_query") && !strcmp(e.severity, "low") && !e.scan_ports && !strcmp(e.src_ip, "192.0.2.50"));
+  hp_event_scan(&e, &ping);
+  assert(!strcmp(e.type, "net.ping") && !strcmp(e.severity, "info") && !e.scan_ports);
 
   /* wszystkie pozostale zdarzenia maja credential i detail = null */
   LOG(e, "Failed password for alice from 203.0.113.9 port 1 ssh2");

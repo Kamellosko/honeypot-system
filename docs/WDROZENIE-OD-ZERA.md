@@ -69,6 +69,8 @@ nano server/alert.properties
   z sieci wabika, poza zakresem DHCP, np. `"192.168.56.20" "192.168.56.21" "192.168.56.35"`). Te dwa pola instalator **nie pyta**, a
   przykładowe `10.0.0.x` nie pasują do Twojej sieci. Klucz SSH, hasło konta-przynęty i hasła kont Samby zostaw puste: instalator zapyta o nie
   w terminalu (Enter = losowe hasło, wypisane na ekranie, **zapisz je na hoście**). Opis wszystkich pól: rozdział 6.1.
+  Opcjonalnie zmień `HP_FAKE_DB_HOST` (domyślnie `db-fin01`): o ten host wabik co kilka–kilkanaście minut pyta w sieci i ten sam host
+  jest w `.bash_history` przynęty. Do 15 znaków (litery, cyfry, myślnik), nazwa nie może należeć do prawdziwej maszyny. `HP_LAN_CHATTER="no"` wyłącza te zapytania.
 - W `alert.properties` ustaw `alert.smtp.host` (adres hosta, u nas `192.168.56.1`) i `alert.to=<login-na-hoscie>@localhost`.
   Bez tego pliku alarmy e-mail są **po cichu wyłączone**, a zostawione `<...>` z przykładu przerywa instalację z komunikatem.
 
@@ -401,7 +403,7 @@ w izolowanej sieci, a własne wpisy rozpoznajesz po adresie hosta (`192.168.56.1
 
 ## 10a. Alarmy e-mail
 
-Gdy adres wejdzie na poziom SKANER (`fast_enum`), BRUTE FORCE, PRZYNĘTA (próba logowania na `backup_srv` albo odczyt
+Gdy adres wejdzie na poziom SKANER (`fast_enum`), BRUTE FORCE, SPRAYING (`spray`), PRZYNĘTA (próba logowania na `backup_srv` albo odczyt
 pliku-przynęty) lub POTWIERDZONY, serwer wysyła mail **od razu** („[NOWY INCYDENT]"). Dalsze zdarzenia z tego adresu idą w jednym
 mailu „Aktualizacja" najwcześniej po `alert.cooldown_minutes` (domyślnie 10 min); wyższy poziom wysyła nowy alarm od razu, bez czekania.
 Osobny mail przychodzi też, gdy **agent milczy** dłużej niż `alert.agent_silence_minutes` (domyślnie 5 min), i drugi, gdy wróci. Adresy z pojedynczymi nieudanymi logowaniami, sondami i nieistniejącymi kontami

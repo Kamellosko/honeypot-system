@@ -105,6 +105,16 @@ int main(void) {
   assert(count_type(&e, NULL) == 0);
   finish(&e);
 
+  /* znaczniki zapory: jeden raport na zrodlo, kazdy z wlasnym typem */
+  setup(&e, "messages");
+  for (int i = 0; i < 3; i++) {
+    append(&e, "Nov 20 12:00:00 honey kernel: HP-NBNS IN=eth0 OUT= SRC=192.0.2.9 DST=10.0.0.2 PROTO=UDP SPT=137 DPT=137\n");
+    append(&e, "Nov 20 12:00:00 honey kernel: HP-PING IN=eth0 OUT= SRC=192.0.2.9 DST=10.0.0.2 PROTO=ICMP TYPE=8 CODE=0\n");
+  }
+  assert(hp_monitor_poll(&e.monitor, 0) == 0);
+  assert(count_type(&e, "net.nbns_query") == 1 && count_type(&e, "net.ping") == 1 && count_type(&e, NULL) == 2);
+  finish(&e);
+
   /* tylko log o nazwie "messages" zasila tracker (w innym logu to szum, bez raportu i bez skanu) */
   setup(&e, "other.log");
   append_fw(&e, "kernel:", 100, 3);

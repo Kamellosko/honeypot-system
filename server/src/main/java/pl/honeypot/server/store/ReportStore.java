@@ -8,11 +8,13 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -35,10 +37,17 @@ public final class ReportStore {
     // remote IP seen here is hostile; these thresholds grade how hostile.
     private static final Duration FAIL_WINDOW = Duration.ofMinutes(10);
     private static final int FAIL_THRESHOLD = 5;            // brute force
+    // Spraying: many accounts, few passwords each. Windows on its own tries two (the logged-in user and a saved one).
+    private static final Duration SPRAY_WINDOW = Duration.ofMinutes(60);
+    private static final int SPRAY_THRESHOLD = 4;
+    private static final int MAX_ACCOUNTS = 200;            // remembered per IP; account names are typed by the attacker
     // After this long without any activity from an IP, its next escalation is mailed again.
     private static final Duration REARM_AFTER = Duration.ofMinutes(30);
     private static final Duration ENUM_WINDOW = Duration.ofSeconds(60);
     private static final int PORT_SCAN_THRESHOLD = 3;       // distinct local ports from one IP = scan
+    // WS-Discovery description (wsdd). Windows reads it just by showing the "Network" folder, next to 445 and 139,
+    // so it is a connection like any other but does not count towards a scan.
+    private static final int WSD_PORT = 5357;
 
     public record InsertResult(long eventId, boolean duplicate, boolean rejected, boolean ignored) {
     }
@@ -83,8 +92,15 @@ public final class ReportStore {
         boolean everAlerted;      // ever reached an alert level; never cleared, so cleanup keeps its events
         String alertedLevel;      // highest alert level seen so far (live or replayed); cleared after REARM_AFTER of silence,
                                   // so an attacker returning after a break is marked "NOWY INCYDENT" again
+        final Map<String, Instant> accountTimes = new HashMap<>(); // accounts tried (lower case), pruned to SPRAY_WINDOW
+        boolean nbnsQuery;        // asked this host for its NetBIOS names directly (nbtscan, nmap nbstat)
+        boolean anonymousSession; // opened a Samba session without an account (enum4linux, smbclient -N)
+        final Map<Stage, Instant> stages = new EnumMap<>(Stage.class); // first moment of each stage of the attack
         Instant lastBruteForce;   // last time the failure window reached FAIL_THRESHOLD (stays after the window empties)
     }
+
+    // How far an attacker got, in order; the lower-case name is the key in /api/attackers "stages".
+    private enum Stage { CONTACT, RECON, LOGIN, BAIT, TAKEOVER }
 
     // Snapshot of an agent for GET /api/agents.
     public record AgentView(
@@ -116,7 +132,7 @@ public final class ReportStore {
     public record AttackerView(
             @JsonProperty("ip") String ip,
             @JsonProperty("mac") String mac,
-            @JsonProperty("threat") String threat,         // contact|suspicious|fast_enum|brute_force|confirmed
+            @JsonProperty("threat") String threat,         // contact|suspicious|fast_enum|brute_force|spray|bait|confirmed
             @JsonProperty("first_seen") String firstSeen,
             @JsonProperty("last_seen") String lastSeen,
             @JsonProperty("connections") long connections,
@@ -131,7 +147,11 @@ public final class ReportStore {
             @JsonProperty("probed") boolean probed,
             @JsonProperty("invalid_users") long invalidUsers,
             @JsonProperty("decoy_attempt") boolean decoyAttempt,
-            @JsonProperty("last_brute_force") String lastBruteForce) {
+            @JsonProperty("last_brute_force") String lastBruteForce,
+            @JsonProperty("accounts_1h") int accounts1h,
+            @JsonProperty("nbns_query") boolean nbnsQuery,
+            @JsonProperty("anonymous_session") boolean anonymousSession,
+            @JsonProperty("stages") Map<String, String> stages) {
     }
 
     // Successful SSH login line; a login to one of confirmAccounts means the attacker used the breadcrumb password.
@@ -146,10 +166,10 @@ public final class ReportStore {
     public static final Set<String> KNOWN_EVENT_TYPES = Set.of("file.change", "net.connection", "auth.failure",
             "auth.success", "samba.audit", "system.heartbeat", "system.source_unavailable",
             "system.observation_gap", "log.entry", "system.unknown", "auth.attempt", "net.scan",
-            "auth.invalid_user", "auth.denied", "net.probe");
+            "auth.invalid_user", "auth.denied", "net.probe", "net.nbns_query", "net.ping", "auth.anonymous");
 
     // Levels worth an e-mail; lower ones (suspicious, contact) are mostly noise on a local network.
-    public static final Set<String> ALERT_LEVELS = Set.of("fast_enum", "brute_force", "bait", "confirmed");
+    public static final Set<String> ALERT_LEVELS = Set.of("fast_enum", "brute_force", "spray", "bait", "confirmed");
     private static final Set<String> AUTH_TYPES = Set.of("auth.failure", "auth.invalid_user", "auth.attempt");
 
     private final JsonlLog log;
@@ -293,14 +313,14 @@ public final class ReportStore {
         return ip == null || !(isLoopback(ip) || stale.contains(ip));
     }
 
-    // Remote address of a connection record (agent's connection block, or a net.connection event), else null.
+    // Remote address of a connection record (agent's connection block, or a net.connection / net.ping event), else null.
     private static String connectionIp(JsonNode n) {
         JsonNode peer = n.path("connection").path("peer");
         if (peer.isObject()) {
             return text(peer, "ip");
         }
         JsonNode event = n.get("event");
-        if (event != null && "net.connection".equals(text(event, "type"))) {
+        if (event != null && ("net.connection".equals(text(event, "type")) || "net.ping".equals(text(event, "type")))) {
             JsonNode src = event.get("src");
             return src != null ? text(src, "ip") : null;
         }
@@ -367,6 +387,15 @@ public final class ReportStore {
             }
         }
 
+        // Quiet reconnaissance: a ping is only a contact, the other two make the source suspicious.
+        if ("net.ping".equals(eventType) || "net.nbns_query".equals(eventType) || "auth.anonymous".equals(eventType)) {
+            JsonNode src = event.get("src");
+            String ip = src != null ? text(src, "ip") : null;
+            if (ip != null) {
+                recordRecon(ip, at, operation, eventType);
+            }
+        }
+
         // Attacker from a failed login (SSH and SMB both land here as authentication_failure);
         // a Samba access denial (auth.denied) counts the same.
         // Only the first address counts: the agent puts the real client ("remote host [..]" in Samba,
@@ -390,10 +419,17 @@ public final class ReportStore {
             String name = user != null ? text(user, "name") : null;
             JsonNode src = event.get("src");
             String ip = src != null ? text(src, "ip") : null;
-            if (name != null && ip != null && confirmAccounts.contains(name)) {
-                AttackerState s = attacker(ip, at);
-                if (s != null) {
+            AttackerState s = name != null && ip != null ? attacker(ip, at) : null;
+            if (s != null) {
+                if (s.lastSeen == null || !at.isBefore(s.lastSeen)) {
+                    s.lastSeen = at;
+                    s.lastOperation = operation;
+                }
+                reach(s, Stage.LOGIN, at);
+                recordAccount(s, name, at);
+                if (confirmAccounts.contains(name)) {
                     s.decoyAttempt = true;
+                    reach(s, Stage.BAIT, at);
                 }
             }
         }
@@ -480,6 +516,42 @@ public final class ReportStore {
         return s;
     }
 
+    // Remembers when a stage was first reached. Caller holds lock.
+    private static void reach(AttackerState s, Stage stage, Instant at) {
+        s.stages.merge(stage, at, (old, t) -> t.isBefore(old) ? t : old);
+    }
+
+    // One account name tried from this IP; names differing only in case are one account. Caller holds lock.
+    private static void recordAccount(AttackerState s, String name, Instant at) {
+        s.accountTimes.values().removeIf(t -> t.isBefore(at.minus(SPRAY_WINDOW)));
+        String key = name.toLowerCase(Locale.ROOT);
+        if (s.accountTimes.containsKey(key) || s.accountTimes.size() < MAX_ACCOUNTS) {
+            s.accountTimes.put(key, at);
+        }
+    }
+
+    // A ping, a direct NetBIOS name query or an anonymous Samba session. Caller holds lock.
+    private void recordRecon(String ip, Instant at, String op, String eventType) {
+        AttackerState s = attacker(ip, at);
+        if (s == null) {
+            return;
+        }
+        if (s.lastSeen == null || !at.isBefore(s.lastSeen)) {
+            s.lastSeen = at;
+            s.lastOperation = op;
+        }
+        s.events++;
+        s.eventTimes.addLast(at);
+        pruneOlderThan(s.eventTimes, at.minus(ENUM_WINDOW));
+        if ("net.ping".equals(eventType)) {
+            reach(s, Stage.CONTACT, at);
+            return;
+        }
+        reach(s, Stage.RECON, at);
+        s.nbnsQuery |= "net.nbns_query".equals(eventType);
+        s.anonymousSession |= "auth.anonymous".equals(eventType);
+    }
+
     // Passes every touched attacker at an alarming level to the sink, marking the first time it reaches a level.
     // While replaying history (notify=false) levels are only remembered. Caller holds lock.
     private void alert(String agentId, JsonNode event, Instant at, boolean notify) {
@@ -519,6 +591,7 @@ public final class ReportStore {
     private static final Map<String, String> REASONS = Map.of(
             "fast_enum", "skan portów albo 3+ porty w minutę",
             "brute_force", "5+ nieudanych logowań w 10 min",
+            "spray", "4+ różne konta w godzinę (password spraying)",
             "bait", "próba logowania na konto-przynętę albo odczyt pliku-przynęty",
             "confirmed", "udane logowanie na konto-przynętę");
 
@@ -541,6 +614,7 @@ public final class ReportStore {
         pruneOlderThan(s.eventTimes, at.minus(ENUM_WINDOW));   // bounds the buffer to the window
         if (authFailure) {
             s.authFailures++;
+            reach(s, Stage.LOGIN, at);
             s.failTimes.addLast(at);
             pruneOlderThan(s.failTimes, at.minus(FAIL_WINDOW));
             if (s.failTimes.size() >= FAIL_THRESHOLD && (s.lastBruteForce == null || at.isAfter(s.lastBruteForce))) {
@@ -548,9 +622,13 @@ public final class ReportStore {
             }
         } else {
             s.connections++;
-            if (localPort != null) {
+            reach(s, Stage.CONTACT, at);
+            if (localPort != null && localPort != WSD_PORT) {
                 s.portTimes.put(localPort, at);
                 s.portTimes.values().removeIf(t -> t.isBefore(at.minus(ENUM_WINDOW)));
+                if (s.portTimes.size() >= PORT_SCAN_THRESHOLD) {
+                    reach(s, Stage.RECON, at);
+                }
             }
         }
     }
@@ -565,6 +643,7 @@ public final class ReportStore {
             s.lastSeen = at;
         }
         s.scanned = true;
+        reach(s, Stage.RECON, at);
     }
 
     // Flags an IP that probed a service or tried a non-existent account. Caller holds lock.
@@ -582,8 +661,10 @@ public final class ReportStore {
         pruneOlderThan(s.eventTimes, at.minus(ENUM_WINDOW));
         if (probe) {
             s.probed = true;
+            reach(s, Stage.RECON, at);
         } else {
             s.invalidUsers++;
+            reach(s, Stage.LOGIN, at);
         }
     }
 
@@ -598,9 +679,11 @@ public final class ReportStore {
         }
         if (confirmed) {
             s.confirmed = true;
+            reach(s, Stage.TAKEOVER, at);
         }
         if (breadcrumb) {
             s.breadcrumbRead = true;
+            reach(s, Stage.BAIT, at);
         }
     }
 
@@ -625,9 +708,10 @@ public final class ReportStore {
         int fails = countSince(s.failTimes, now.minus(FAIL_WINDOW));
         return s.confirmed ? "confirmed"
                 : (s.decoyAttempt || s.breadcrumbRead) ? "bait"
+                : accounts(s, now) >= SPRAY_THRESHOLD ? "spray"
                 : fails >= FAIL_THRESHOLD ? "brute_force"
                 : (distinctPorts(s, now) >= PORT_SCAN_THRESHOLD || s.scanned) ? "fast_enum"
-                : (s.authFailures > 0 || s.probed || s.invalidUsers > 0) ? "suspicious"
+                : (s.authFailures > 0 || s.probed || s.invalidUsers > 0 || s.nbnsQuery || s.anonymousSession) ? "suspicious"
                 : "contact";
     }
 
@@ -636,12 +720,19 @@ public final class ReportStore {
         return (int) s.portTimes.values().stream().filter(t -> !t.isBefore(cut)).count();
     }
 
+    private static int accounts(AttackerState s, Instant now) {
+        Instant cut = now.minus(SPRAY_WINDOW);
+        return (int) s.accountTimes.values().stream().filter(t -> !t.isBefore(cut)).count();
+    }
+
     private static AttackerView view(AttackerState s, Instant now) {
+        Map<String, String> stages = new LinkedHashMap<>();   // EnumMap iterates in stage order
+        s.stages.forEach((k, t) -> stages.put(k.name().toLowerCase(Locale.ROOT), iso(t)));
         return new AttackerView(s.ip, s.mac, threatOf(s, now), iso(s.firstSeen), iso(s.lastSeen),
                 s.connections, s.authFailures, s.events, countSince(s.failTimes, now.minus(FAIL_WINDOW)),
                 countSince(s.eventTimes, now.minus(ENUM_WINDOW)), distinctPorts(s, now),
                 s.confirmed, s.breadcrumbRead, s.lastOperation, s.probed, s.invalidUsers, s.decoyAttempt,
-                iso(s.lastBruteForce));
+                iso(s.lastBruteForce), accounts(s, now), s.nbnsQuery, s.anonymousSession, stages);
     }
 
     private static int rank(String threat) {
@@ -649,8 +740,9 @@ public final class ReportStore {
             return -1;
         }
         return switch (threat) {
-            case "confirmed" -> 5;
-            case "bait" -> 4;
+            case "confirmed" -> 6;
+            case "bait" -> 5;
+            case "spray" -> 4;
             case "brute_force" -> 3;
             case "fast_enum" -> 2;
             case "suspicious" -> 1;

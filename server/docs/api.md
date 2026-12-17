@@ -49,8 +49,11 @@ Blok `event` (v2; schemat: [`docs/schema/event-v2.schema.json`](../../docs/schem
 **Typy dodane w 0.3.0 (etap 2).** `auth.attempt` (`authentication`, `medium`, `failure`, `service: ssh`): próbowane hasło SSH
 z hooka PAM; zawsze towarzyszy mu zwykłe `auth.failure` z logu `sshd` (dwa niezależne źródła, serwer nie liczy prób
 podwójnie). `net.scan` (`network`, `medium`, `unknown`, `src.ip` ustawione, `dst.port` `null`): agent zgłasza skan, gdy jedno
-źródło dotknie co najmniej 10 różnych zamkniętych portów w 10 s (rodzaj w `detail.scan`: `syn`, `null`, `xmas`, `fin`, `other`).
+źródło dotknie co najmniej 10 różnych zamkniętych portów w 10 s (rodzaj w `detail.scan`: `syn`, `null`, `xmas`, `fin`, `other`, `udp`) albo
+5 różnych portów w godzinie (`window_seconds: 3600`, powolny skan).
 Serwer oznacza takie źródło w `/api/attackers` jako `fast_enum` (flaga trwała, nie okienkowa).
+Ciche sygnały rekonesansu: `net.nbns_query` (`low`) i `net.ping` (`info`), najwyżej jeden raport na źródło na godzinę, oraz
+`auth.anonymous` (`medium`, `success`, `service: smb`). `detail` jest w nich `null`.
 **Hasła są zapisywane jawnie** (`credential.password`, a także w surowej treści logu); zabezpiecz magazyn tak jak raporty z treścią plików.
 
 Stare pola (`analysis.classification` itd.) zostają obok `event`. Serwer waliduje `event` w raportach v2 (zły blok → `400`)
@@ -114,10 +117,12 @@ GET /api/attackers
 
 Zdalne IP z połączeń TCP i nieudanych logowań, stopniowane po zachowaniu: `contact` → `suspicious` →
 `fast_enum` (≥ 3 różne porty z jednego IP w 60 s) → `brute_force` (≥ 5 nieudanych logowań w 10 min) →
+`spray` (≥ 4 różne konta w 60 min) → `bait` (użycie przynęty) →
 `confirmed` (udane logowanie na konto z `detection.confirm.accounts`). Loopback jest pomijany.
 Pola: `ip`, `mac`, `threat`, `first_seen`, `last_seen`, `connections`, `auth_failures`, `events`,
 `failures_10m`, `events_1m`, `distinct_ports`, `confirmed`, `breadcrumb_read`, `last_operation`, `last_brute_force`
-(czas ostatniego przekroczenia progu brute force albo `null`; zostaje po wygaśnięciu okna 10 min i obok wyższych poziomów).
+(czas ostatniego przekroczenia progu brute force albo `null`; zostaje po wygaśnięciu okna 10 min i obok wyższych poziomów), `probed`, `invalid_users`, `decoy_attempt`, `accounts_1h` (różne konta w 60 min), `nbns_query`,
+`anonymous_session`, `stages` (pierwszy czas każdego osiągniętego etapu: `contact`, `recon`, `login`, `bait`, `takeover`).
 Szczegóły i progi: [`attacker-detection.md`](attacker-detection.md).
 
 ## 6. Wersja (GET /api/version)

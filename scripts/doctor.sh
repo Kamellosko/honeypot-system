@@ -142,7 +142,7 @@ check_samba() {
   elif [ -r "$SMB_CONF" ]; then line=$(grep -i '^[[:space:]]*log level' "$SMB_CONF")
   else warn "Samba log level: brak testparm i $SMB_CONF" "pominięto"; return; fi
   if printf '%s' "$line" | grep -q 'auth_audit'; then ok "Samba: log level zawiera auth_audit"
-  else fail "Samba: brak auth_audit w log level (nieudane logowania nie będą zgłaszane)" "w [global] smb.conf: log level = 1 auth:3 auth_audit:3; potem: sudo systemctl restart smb"; fi
+  else fail "Samba: brak auth_audit w log level (nieudane logowania nie będą zgłaszane)" "w [global] smb.conf: log level = 1 auth:3 auth_audit:5; potem: sudo systemctl restart smb"; fi
 }
 
 # firewall-cmd bez roota zwykle nie ma dostępu (polkit): wtedy WARN, nie FAIL.

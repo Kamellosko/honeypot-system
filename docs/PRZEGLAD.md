@@ -116,13 +116,13 @@ Reszta raportu (diffy, logi, połączenia) jest zapisywana bez interpretacji.
 | `/agents` | stan agentów: pierwszy i ostatni raport, liczba raportów. **Online** = raport nie starszy niż 90 s |
 | `/events?agent_id=&source=&limit=` | zdarzenia, od najnowszych |
 | `/stats` | liczniki po `source`, `operation`, `classification`, typie zdarzenia i typie z serwisem (np. `auth.failure/ssh`) |
-| `/attackers` | wykryci atakujący (IP), stopniowani: `contact`, `suspicious`, `fast_enum`, `brute_force`, `bait`, `confirmed` |
+| `/attackers` | wykryci atakujący (IP), stopniowani: `contact`, `suspicious`, `fast_enum`, `brute_force`, `spray`, `bait`, `confirmed` |
 
 Serwer serwuje też sam dashboard z katalogu `dashboard/`.
 
 ### Alarmy e-mail
 
-Gdy adres wejdzie na poziom `fast_enum` (skaner), `brute_force`, `bait` (próba na konto-przynętę albo odczyt okruszka) lub `confirmed`,
+Gdy adres wejdzie na poziom `fast_enum` (skaner), `brute_force`, `spray` (wiele kont), `bait` (próba na konto-przynętę albo odczyt okruszka) lub `confirmed`,
 serwer wysyła mail od razu; dalsze zdarzenia z tego adresu idą w jednym mailu po `alert.cooldown_minutes` (10 min), a wyższy poziom znów od razu.
 Osobny mail przychodzi, gdy agent milczy dłużej niż `alert.agent_silence_minutes` (5 min) i gdy wróci. Mail pokazuje, co adres robił (zliczone po typie, z kontami) i czy to nowy incydent (po 30 minutach ciszy z danego adresu jego kolejny atak znów jest oznaczony jako nowy poziom). Pojedyncze nieudane logowania
 nie trafiają do maili (to głównie szum z Windowsów). Najwyżej 60 maili na godzinę, bez haseł w treści. Domyślnie wyłączone; w laboratorium poczta trafia do lokalnej skrzynki na hoście (`scripts/setup-mail-host.sh`,
