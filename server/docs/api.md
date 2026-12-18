@@ -119,7 +119,7 @@ GET /api/attackers
 Zdalne IP z połączeń TCP i nieudanych logowań, stopniowane po zachowaniu: `contact` → `suspicious` →
 `fast_enum` (≥ 3 różne porty z jednego IP w 60 s) → `brute_force` (≥ 5 nieudanych logowań w 10 min) →
 `spray` (≥ 4 różne konta w 60 min) → `bait` (użycie przynęty) →
-`confirmed` (udane logowanie na konto z `detection.confirm.accounts`). Loopback jest pomijany.
+`confirmed` (udane logowanie na konto spoza `detection.trusted.accounts`). Loopback jest pomijany.
 Pola: `ip`, `mac`, `threat`, `first_seen`, `last_seen`, `connections`, `auth_failures`, `events`,
 `failures_10m`, `events_1m`, `distinct_ports`, `confirmed`, `breadcrumb_read`, `last_operation`, `last_brute_force`
 (czas ostatniego przekroczenia progu brute force albo `null`; zostaje po wygaśnięciu okna 10 min i obok wyższych poziomów), `probed`, `invalid_users`, `decoy_attempt`, `accounts_1h` (różne konta w 60 min), `nbns_query`,

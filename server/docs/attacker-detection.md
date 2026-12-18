@@ -39,7 +39,7 @@ i nadaje poziom:
 
 | Poziom | Warunek | Znaczenie |
 | --- | --- | --- |
-| `confirmed` | udane logowanie na konto z `detection.confirm.accounts` (np. `backup_srv`) | pewny atak — hasła tych kont są niezgadywalne |
+| `confirmed` | udane logowanie na konto spoza `detection.trusted.accounts` (konto-przynęta albo persona) | pewny atak: poza adminem nikt uprawniony się tu nie loguje |
 | `bait` | próba na konto-przynętę albo odczyt okruszka | atakujący znalazł przynętę |
 | `spray` | ≥ 4 różne konta z tego IP w 60 min (wielkość liter bez znaczenia) | password spraying; Windows sam z siebie próbuje zwykle 2 kont |
 | `brute_force` | ≥ 5 nieudanych logowań z tego IP w 10 min | zgadywanie haseł |
@@ -57,11 +57,14 @@ ENUM_WINDOW = 60 s     PORT_SCAN_THRESHOLD = 3
 Konfigurowalne w `server.properties`:
 
 ```
-detection.confirm.accounts=backup_srv         # udane logowanie = confirmed
+detection.confirm.accounts=backup_srv         # konta-przynęty: każda próba = bait
+detection.trusted.accounts=svc-admin          # logują się bez alarmu; każde inne udane logowanie = confirmed
 detection.breadcrumb.marker=kopia_zapasowa.sh # odczyt pliku z tym markerem = breadcrumb_read
 ```
 
-Poziom `confirmed` daje zdarzenie `auth.success` na koncie z `detection.confirm.accounts`. Flagę `breadcrumb_read`
+Poziom `confirmed` daje zdarzenie `auth.success` z adresu spoza loopbacka na konto spoza `detection.trusted.accounts`
+(konto-przynęta z okruszka albo persona ze zgadniętym hasłem). Gość Samby to `auth.anonymous`, nie `auth.success`.
+Atakujący z ukradzionym kluczem admina nie da alarmu; konto admina wpuszcza tylko kluczem. Flagę `breadcrumb_read`
 daje zdarzenie `samba.audit`, którego treść zawiera marker okruszka (marker w innym tekście, np. w nazwie konta SSH, się
 nie liczy). Podrobione „Accepted …” wpisane w nazwę konta odrzuca agent. `confirmed` nadpisuje każdy inny poziom.
 

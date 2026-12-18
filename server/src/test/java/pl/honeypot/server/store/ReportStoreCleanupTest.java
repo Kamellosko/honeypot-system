@@ -37,7 +37,7 @@ class ReportStoreCleanupTest {
     }
 
     private ReportStore open() throws Exception {
-        return new ReportStore(new JsonlLog(file, M, "event_id"), Set.of("backup_srv"), "kopia_zapasowa.sh");
+        return new ReportStore(new JsonlLog(file, M, "event_id"), Set.of("backup_srv"), Set.of("svc-admin"), "kopia_zapasowa.sh");
     }
 
     private static Instant days(int d) {

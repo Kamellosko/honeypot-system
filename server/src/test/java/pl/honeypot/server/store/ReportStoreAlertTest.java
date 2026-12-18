@@ -29,7 +29,7 @@ class ReportStoreAlertTest {
     }
 
     private ReportStore open() throws Exception {
-        ReportStore s = new ReportStore(new JsonlLog(file, M, "event_id"), Set.of("backup_srv"), MARKER);
+        ReportStore s = new ReportStore(new JsonlLog(file, M, "event_id"), Set.of("backup_srv"), Set.of("svc-admin"), MARKER);
         s.setAlertSink(notices::add);
         return s;
     }

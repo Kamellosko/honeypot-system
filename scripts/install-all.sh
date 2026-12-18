@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pełna instalacja / aktualizacja honeypota na jednej maszynie (AlmaLinux 9/10), jedną komendą z katalogu repo:
+# Pełna instalacja / aktualizacja honeypota na jednej maszynie (rodzina RHEL 9+, jądro >= 5.6), jedną komendą z katalogu repo:
 #   sudo ./scripts/install-all.sh              # pierwsza instalacja albo aktualizacja
 #   sudo ./scripts/install-all.sh --samba      # wymuś ponowne skonfigurowanie wabika (SSH + Samba)
 #   sudo ./scripts/install-all.sh --no-samba   # pomiń wabika nawet przy pierwszej instalacji
@@ -8,7 +8,8 @@
 # Kolejno: pakiety (tylko brakujące) -> jar serwera (tylko gdy brak) -> certyfikaty (tylko gdy brak)
 #          -> usługa serwera -> wabik Samba/SSH (tylko gdy jeszcze nie skonfigurowany) -> agent
 #          -> hidepid=2 (zwykłe konta nie widzą procesów agenta i kolektora)
-#          -> strażnik portu kolektora (127.0.0.1:8443 odpowiada tylko root, sysmon i adminowi).
+#          -> strażnik (zawsze): 127.0.0.1:8443 odpowiada tylko root, sysmon i adminowi, a konto-przynęta
+#             nie otwiera połączeń wychodzących (także DNS).
 # Każdy krok można powtarzać; aktualizacja nie rusza certyfikatów, ustawień alert.* ani wabika.
 #
 # Zmienne (opcjonalne):
@@ -21,6 +22,7 @@ set -euo pipefail
 [ "$(id -u)" -eq 0 ] || { echo "Uruchom jako root:  sudo $0" >&2; exit 1; }
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
+"$REPO/scripts/check-platform.sh" || exit 1
 BUILD_USER="${SUDO_USER:-root}"
 SAMBA=auto
 REALISM=yes
@@ -99,8 +101,21 @@ if [ ${#MISSING[@]} -eq 0 ]; then
   echo "wszystkie są"
 else
   echo "brakuje: ${MISSING[*]}"
-  dnf install -y epel-release dnf-plugins-core
-  dnf config-manager --set-enabled crb
+  # CRB (libtdb-devel) i EPEL (wsdd) włącza się inaczej na każdej dystrybucji z rodziny RHEL.
+  OS_ID=$(. /etc/os-release; echo "$ID"); OS_V=$(. /etc/os-release; echo "${VERSION_ID%%.*}")
+  dnf install -y dnf-plugins-core
+  case "$OS_ID" in
+    rhel)
+      subscription-manager repos --enable "codeready-builder-for-rhel-$OS_V-$(uname -m)-rpms"
+      rpm -q epel-release >/dev/null 2>&1 \
+        || dnf install -y "https://dl.fedoraproject.org/pub/epel/epel-release-latest-$OS_V.noarch.rpm" ;;
+    ol)
+      dnf install -y "oracle-epel-release-el$OS_V"
+      dnf config-manager --set-enabled "ol${OS_V}_codeready_builder" ;;
+    *)  # AlmaLinux, Rocky, CentOS Stream
+      dnf install -y epel-release
+      dnf config-manager --set-enabled crb ;;
+  esac
   dnf install -y "${MISSING[@]}" || { echo "dnf nie zainstalował pakietów (brak internetu?)" >&2; exit 1; }
 fi
 
@@ -163,14 +178,12 @@ else
   echo "pominięto (--no-realism)"
 fi
 
-step "7/7 Port kolektora tylko dla root, sysmon i admina"
-if [ "$REALISM" = yes ]; then
-  ADMIN_FOR_GUARD="${HP_ADMIN_USER:-$(source "$REPO/samba_structure/honeypot.conf" 2>/dev/null; echo "${HP_ADMIN_USER:-svc-admin}")}"
-  HP_ADMIN_USER="$ADMIN_FOR_GUARD" "$REPO/scripts/install-loopback-guard.sh" \
-    || echo "UWAGA: strażnik portu nie został zainstalowany (np. brak konta admina przy --no-samba); port 8443 jest otwarty dla wszystkich lokalnych kont." >&2
-else
-  echo "pominięto (--no-realism)"
-fi
+# Zawsze, także z --no-realism: to bezpieczeństwo (port kolektora, brak ruchu wychodzącego z konta-przynęty), nie wygląd.
+step "7/7 Strażnik: port kolektora i ruch wychodzący konta-przynęty"
+ADMIN_FOR_GUARD="${HP_ADMIN_USER:-$(source "$REPO/samba_structure/honeypot.conf" 2>/dev/null; echo "${HP_ADMIN_USER:-svc-admin}")}"
+DECOY_FOR_GUARD="${HP_SHELL_DECOY_USER:-$(source "$REPO/samba_structure/honeypot.conf" 2>/dev/null; echo "${HP_SHELL_DECOY_USER:-backup_srv}")}"
+HP_ADMIN_USER="$ADMIN_FOR_GUARD" HP_EGRESS_USERS="$DECOY_FOR_GUARD" "$REPO/scripts/install-loopback-guard.sh" \
+  || echo "UWAGA: strażnik nie został zainstalowany (np. brak konta admina przy --no-samba): port 8443 jest otwarty dla wszystkich lokalnych kont, a $DECOY_FOR_GUARD może łączyć się na zewnątrz." >&2
 
 step "Sprawdzenie"
 sleep 3

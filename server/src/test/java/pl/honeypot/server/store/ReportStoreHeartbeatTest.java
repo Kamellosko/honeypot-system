@@ -27,7 +27,7 @@ class ReportStoreHeartbeatTest {
     @BeforeEach
     void init() throws Exception {
         file = dir.resolve("e.jsonl");
-        store = new ReportStore(new JsonlLog(file, M, "event_id"), Set.of("backup_srv"), "kopia_zapasowa.sh");
+        store = new ReportStore(new JsonlLog(file, M, "event_id"), Set.of("backup_srv"), Set.of("svc-admin"), "kopia_zapasowa.sh");
     }
 
     private JsonNode report(String id, String agent, String operation, String eventType) throws Exception {

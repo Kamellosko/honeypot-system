@@ -43,7 +43,7 @@ class ReportStoreReconTest {
     private ReportStore store() throws Exception {
         Path file = dir.resolve("e.jsonl");
         Files.write(file, lines);
-        return new ReportStore(new JsonlLog(file, M, "event_id"), Set.of("backup_srv"), "marker");
+        return new ReportStore(new JsonlLog(file, M, "event_id"), Set.of("backup_srv"), Set.of("svc-admin"), "marker");
     }
 
     private AttackerView only() throws Exception {

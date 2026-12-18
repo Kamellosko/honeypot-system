@@ -24,52 +24,52 @@ all: build/honeypot
 build:
 	mkdir -p build
 
-build/cJSON.o: third_party/cJSON/cJSON.c Makefile | build
+build/cJSON.o: third_party/cJSON/cJSON.c Makefile ../VERSION | build
 	$(CC) $(CPPFLAGS) $(INCLUDES) $(CFLAGS) $(HARDEN_CFLAGS) -Wno-implicit-fallthrough -c $< -o $@
 
-build/honeypot: $(SOURCES) $(wildcard include/*.h) Makefile | build
+build/honeypot: $(SOURCES) $(wildcard include/*.h) Makefile ../VERSION | build
 	$(CC) $(CPPFLAGS) $(INCLUDES) $(CFLAGS) $(HARDEN_CFLAGS) $(LDFLAGS) $(HARDEN_LDFLAGS) $(SOURCES) $(LDLIBS) -o $@
 
-build/%_test: tests/%_test.c $(filter-out src/main.c,$(SOURCES)) $(wildcard include/*.h) build/cJSON.o Makefile | build
+build/%_test: tests/%_test.c $(filter-out src/main.c,$(SOURCES)) $(wildcard include/*.h) build/cJSON.o Makefile ../VERSION | build
 	$(CC) $(CPPFLAGS) $(INCLUDES) $(CFLAGS) $(HARDEN_CFLAGS) $(LDFLAGS) $(HARDEN_LDFLAGS) $< $(filter-out src/main.c,$(SOURCES)) build/cJSON.o $(LDLIBS) -o $@
 
-build/https_send: tests/https_send.c $(filter-out src/main.c,$(SOURCES)) $(wildcard include/*.h) build/cJSON.o Makefile | build
+build/https_send: tests/https_send.c $(filter-out src/main.c,$(SOURCES)) $(wildcard include/*.h) build/cJSON.o Makefile ../VERSION | build
 	$(CC) $(CPPFLAGS) $(INCLUDES) $(CFLAGS) $(HARDEN_CFLAGS) $(LDFLAGS) $(HARDEN_LDFLAGS) $< $(filter-out src/main.c,$(SOURCES)) build/cJSON.o $(LDLIBS) -Wl,--wrap=curl_easy_init -o $@
 
-build/allocation_test: tests/allocation_test.c $(filter-out src/main.c,$(SOURCES)) $(wildcard include/*.h) build/cJSON.o Makefile | build
+build/allocation_test: tests/allocation_test.c $(filter-out src/main.c,$(SOURCES)) $(wildcard include/*.h) build/cJSON.o Makefile ../VERSION | build
 	$(CC) $(CPPFLAGS) $(INCLUDES) $(CFLAGS) $(HARDEN_CFLAGS) $(LDFLAGS) $(HARDEN_LDFLAGS) $< $(filter-out src/main.c,$(SOURCES)) build/cJSON.o $(LDLIBS) -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc -Wl,--wrap=strdup -Wl,--wrap=strndup -o $@
 
-build/state_failure_test: tests/state_failure_test.c $(filter-out src/main.c,$(SOURCES)) $(wildcard include/*.h) build/cJSON.o Makefile | build
+build/state_failure_test: tests/state_failure_test.c $(filter-out src/main.c,$(SOURCES)) $(wildcard include/*.h) build/cJSON.o Makefile ../VERSION | build
 	$(CC) $(CPPFLAGS) $(INCLUDES) $(CFLAGS) $(HARDEN_CFLAGS) $(LDFLAGS) $(HARDEN_LDFLAGS) $< $(filter-out src/main.c,$(SOURCES)) build/cJSON.o $(LDLIBS) -Wl,--wrap=renameat -o $@
 
-build/report_failure_test: tests/report_failure_test.c $(filter-out src/main.c,$(SOURCES)) $(wildcard include/*.h) build/cJSON.o Makefile | build
+build/report_failure_test: tests/report_failure_test.c $(filter-out src/main.c,$(SOURCES)) $(wildcard include/*.h) build/cJSON.o Makefile ../VERSION | build
 	$(CC) $(CPPFLAGS) $(INCLUDES) $(CFLAGS) $(HARDEN_CFLAGS) $(LDFLAGS) $(HARDEN_LDFLAGS) $< $(filter-out src/main.c,$(SOURCES)) build/cJSON.o $(LDLIBS) -Wl,--wrap=hp_write_text_diff -o $@
 
-build/network_test: tests/network_test.c $(filter-out src/main.c,$(SOURCES)) $(wildcard include/*.h) build/cJSON.o Makefile | build
+build/network_test: tests/network_test.c $(filter-out src/main.c,$(SOURCES)) $(wildcard include/*.h) build/cJSON.o Makefile ../VERSION | build
 	$(CC) $(CPPFLAGS) $(INCLUDES) $(CFLAGS) $(HARDEN_CFLAGS) $(LDFLAGS) $(HARDEN_LDFLAGS) $< $(filter-out src/main.c,$(SOURCES)) build/cJSON.o $(LDLIBS) -Wl,--wrap=getifaddrs -Wl,--wrap=freeifaddrs -Wl,--wrap=socket -Wl,--wrap=ioctl -Wl,--wrap=close -o $@
 
-build/connection_poll_test: tests/connection_poll_test.c $(filter-out src/main.c,$(SOURCES)) $(wildcard include/*.h) build/cJSON.o Makefile | build
+build/connection_poll_test: tests/connection_poll_test.c $(filter-out src/main.c,$(SOURCES)) $(wildcard include/*.h) build/cJSON.o Makefile ../VERSION | build
 	$(CC) $(CPPFLAGS) $(INCLUDES) $(CFLAGS) $(HARDEN_CFLAGS) $(LDFLAGS) $(HARDEN_LDFLAGS) $< $(filter-out src/main.c,$(SOURCES)) build/cJSON.o $(LDLIBS) -Wl,--wrap=socket -Wl,--wrap=setsockopt -Wl,--wrap=sendto -Wl,--wrap=recvmsg -Wl,--wrap=close -Wl,--wrap=hp_lookup_mac -o $@
 
-build/heartbeat_test: tests/heartbeat_test.c $(filter-out src/main.c,$(SOURCES)) $(wildcard include/*.h) build/cJSON.o Makefile | build
+build/heartbeat_test: tests/heartbeat_test.c $(filter-out src/main.c,$(SOURCES)) $(wildcard include/*.h) build/cJSON.o Makefile ../VERSION | build
 	$(CC) $(CPPFLAGS) $(INCLUDES) $(CFLAGS) $(HARDEN_CFLAGS) $(LDFLAGS) $(HARDEN_LDFLAGS) $< $(filter-out src/main.c,$(SOURCES)) build/cJSON.o $(LDLIBS) -Wl,--wrap=getrandom -o $@
 
-build/report_id_test: tests/report_id_test.c $(filter-out src/main.c,$(SOURCES)) $(wildcard include/*.h) build/cJSON.o Makefile | build
+build/report_id_test: tests/report_id_test.c $(filter-out src/main.c,$(SOURCES)) $(wildcard include/*.h) build/cJSON.o Makefile ../VERSION | build
 	$(CC) $(CPPFLAGS) $(INCLUDES) $(CFLAGS) $(HARDEN_CFLAGS) $(LDFLAGS) $(HARDEN_LDFLAGS) $< $(filter-out src/main.c,$(SOURCES)) build/cJSON.o $(LDLIBS) -Wl,--wrap=RAND_bytes -o $@
 
-build/log_test: tests/log_test.c $(filter-out src/main.c,$(SOURCES)) $(wildcard include/*.h) build/cJSON.o Makefile | build
+build/log_test: tests/log_test.c $(filter-out src/main.c,$(SOURCES)) $(wildcard include/*.h) build/cJSON.o Makefile ../VERSION | build
 	$(CC) $(CPPFLAGS) $(INCLUDES) $(CFLAGS) $(HARDEN_CFLAGS) $(LDFLAGS) $(HARDEN_LDFLAGS) $< $(filter-out src/main.c,$(SOURCES)) build/cJSON.o $(LDLIBS) -Wl,--wrap=read -o $@
 
-build/transport_failure_test: tests/transport_failure_test.c $(filter-out src/main.c,$(SOURCES)) $(wildcard include/*.h) build/cJSON.o Makefile | build
+build/transport_failure_test: tests/transport_failure_test.c $(filter-out src/main.c,$(SOURCES)) $(wildcard include/*.h) build/cJSON.o Makefile ../VERSION | build
 	$(CC) $(CPPFLAGS) $(INCLUDES) $(CFLAGS) $(HARDEN_CFLAGS) $(LDFLAGS) $(HARDEN_LDFLAGS) $< $(filter-out src/main.c,$(SOURCES)) build/cJSON.o $(LDLIBS) -Wl,--wrap=curl_easy_setopt -Wl,--wrap=curl_easy_perform -Wl,--wrap=curl_easy_getinfo -o $@
 
-build/wipe_test: tests/wipe_test.c $(filter-out src/main.c,$(SOURCES)) $(wildcard include/*.h) build/cJSON.o Makefile | build
+build/wipe_test: tests/wipe_test.c $(filter-out src/main.c,$(SOURCES)) $(wildcard include/*.h) build/cJSON.o Makefile ../VERSION | build
 	$(CC) $(CPPFLAGS) $(INCLUDES) $(CFLAGS) $(HARDEN_CFLAGS) $(LDFLAGS) $(HARDEN_LDFLAGS) $< $(filter-out src/main.c,$(SOURCES)) build/cJSON.o $(LDLIBS) -Wl,--wrap=free -o $@
 
-build/main_test.o: src/main.c $(wildcard include/*.h) Makefile | build
+build/main_test.o: src/main.c $(wildcard include/*.h) Makefile ../VERSION | build
 	$(CC) $(CPPFLAGS) $(INCLUDES) $(CFLAGS) $(HARDEN_CFLAGS) -Dmain=hp_agent_main -c $< -o $@
 
-build/lifecycle_test: tests/lifecycle_test.c $(filter-out src/main.c,$(SOURCES)) $(wildcard include/*.h) build/main_test.o build/cJSON.o Makefile | build
+build/lifecycle_test: tests/lifecycle_test.c $(filter-out src/main.c,$(SOURCES)) $(wildcard include/*.h) build/main_test.o build/cJSON.o Makefile ../VERSION | build
 	$(CC) $(CPPFLAGS) $(INCLUDES) $(CFLAGS) $(HARDEN_CFLAGS) -UHEARTBEAT_INTERVAL -DHEARTBEAT_INTERVAL=1 $(LDFLAGS) $(HARDEN_LDFLAGS) $< $(filter-out src/main.c,$(SOURCES)) build/main_test.o build/cJSON.o $(LDLIBS) -Wl,--wrap=hp_store_init -Wl,--wrap=hp_discover_sources -Wl,--wrap=hp_send_pending -Wl,--wrap=hp_connections_poll -o $@
 
 check: $(addprefix build/,$(addsuffix _test,$(TESTS))) build/honeypot build/https_send build/report_failure_test build/lifecycle_test build/wipe_test build/connection_poll_test build/report_id_test build/transport_failure_test build/state_failure_test build/allocation_test
@@ -82,6 +82,7 @@ check: $(addprefix build/,$(addsuffix _test,$(TESTS))) build/honeypot build/http
 	@sh ../scripts/tests/loopback_guard_test.sh
 	@sh ../scripts/tests/log_trust_test.sh
 	@sh ../scripts/tests/lan_chatter_test.sh
+	@sh ../scripts/tests/platform_test.sh
 	@build/wipe_test
 	@build/connection_poll_test
 	@build/report_id_test
@@ -114,7 +115,7 @@ install: $(INSTALL_BINARY)
 build/release:
 	mkdir -p $@
 
-build/release/honeypot.full: $(SOURCES) $(wildcard include/*.h) Makefile | build/release
+build/release/honeypot.full: $(SOURCES) $(wildcard include/*.h) Makefile ../VERSION | build/release
 	$(CC) $(CPPFLAGS) $(INCLUDES) $(CFLAGS) $(HARDEN_CFLAGS) -O2 -g $(LDFLAGS) $(HARDEN_LDFLAGS) $(SOURCES) $(LDLIBS) -o $@
 	chmod 0700 $@
 

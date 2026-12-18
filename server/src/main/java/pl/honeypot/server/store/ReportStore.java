@@ -170,6 +170,7 @@ public final class ReportStore {
     private volatile AlertSink alertSink;
     private final Set<String> touched = new LinkedHashSet<>();   // attacker IPs changed by the current index(); under lock
     private final Set<String> confirmAccounts;
+    private final Set<String> trustedAccounts;
     private final String breadcrumbMarker;
 
     // Dedup memory: the newest SEEN_MAX report ids (FIFO). A retry arrives within minutes, so an id older than that
@@ -191,9 +192,11 @@ public final class ReportStore {
     private final Map<String, AttackerState> attackers = new ConcurrentHashMap<>();
     private volatile long totalEvents;
 
-    public ReportStore(JsonlLog log, Set<String> confirmAccounts, String breadcrumbMarker) {
+    // confirmAccounts: decoy accounts (any attempt on them = bait). trustedAccounts: may log in without an alarm.
+    public ReportStore(JsonlLog log, Set<String> confirmAccounts, Set<String> trustedAccounts, String breadcrumbMarker) {
         this.log = log;
         this.confirmAccounts = confirmAccounts;
+        this.trustedAccounts = trustedAccounts;
         this.breadcrumbMarker = breadcrumbMarker;
         rebuild();
     }
@@ -372,9 +375,10 @@ public final class ReportStore {
                 case "net.ping", "net.nbns_query", "auth.anonymous" -> recordRecon(srcIp, at, operation, eventType);
                 // Failed login (SSH or SMB) or a Samba access denial.
                 case "auth.failure", "auth.denied" -> recordAttacker(srcIp, null, at, true, null, operation);
-                // Successful login to a decoy account: the attacker used the breadcrumb password.
+                // Nobody legitimate logs in here except the trusted admin: any other successful login is a takeover
+                // (the decoy account via the breadcrumb, or a persona whose password was guessed).
                 case "auth.success" -> {
-                    if (user != null && confirmAccounts.contains(user)) {
+                    if (user != null && !trustedAccounts.contains(user)) {
                         markAttacker(srcIp, at, true, false);
                     }
                 }
@@ -567,7 +571,7 @@ public final class ReportStore {
             "brute_force", "5+ nieudanych logowań w 10 min",
             "spray", "4+ różne konta w godzinę (password spraying)",
             "bait", "próba logowania na konto-przynętę albo odczyt pliku-przynęty",
-            "confirmed", "udane logowanie na konto-przynętę");
+            "confirmed", "udane logowanie (konto-przynęta albo persona)");
 
     // Records one attacker observation. Caller holds lock. Loopback is skipped so
     // the agent's own upload/tunnel traffic on 127.0.0.1 is not counted.

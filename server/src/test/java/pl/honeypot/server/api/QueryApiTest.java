@@ -28,7 +28,7 @@ class QueryApiTest {
     @BeforeEach
     void start() throws Exception {
         Path dir = Files.createTempDirectory("hp-query");
-        ReportStore store = new ReportStore(new JsonlLog(dir.resolve("e.jsonl"), mapper, "event_id"), Set.of(), "");
+        ReportStore store = new ReportStore(new JsonlLog(dir.resolve("e.jsonl"), mapper, "event_id"), Set.of(), Set.of("svc-admin"), "");
         app = Javalin.create();
         Routes.register(app, store, 8443, "9.9.9");
         app.start(0);
@@ -141,7 +141,7 @@ class QueryApiTest {
                     .append(String.format("%064x", i)).append("\",\"agent_id\":\"a1\",\"source\":\"log\"}\n");
         }
         Files.writeString(dir.resolve("e.jsonl"), log);
-        ReportStore store = new ReportStore(new JsonlLog(dir.resolve("e.jsonl"), mapper, "event_id"), Set.of(), "");
+        ReportStore store = new ReportStore(new JsonlLog(dir.resolve("e.jsonl"), mapper, "event_id"), Set.of(), Set.of("svc-admin"), "");
         app = Javalin.create().get("/api/events", new EventsQueryHandler(store)).start(0);
         assertEquals(1000, mapper.readTree(get("/api/events?limit=5000").body()).size());
         assertEquals(100, mapper.readTree(get("/api/events").body()).size(), "default limit");

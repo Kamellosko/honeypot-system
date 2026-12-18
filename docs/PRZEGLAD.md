@@ -1,6 +1,6 @@
 # Jak działa agent i serwer — w skrócie
 
-Całość działa na jednej maszynie (AlmaLinux). Samba udaje serwer plików firmy, agent to obserwuje,
+Całość działa na jednej maszynie z rodziny RHEL 9+ (AlmaLinux, Rocky, RHEL, Oracle Linux, CentOS Stream; jądro ≥ 5.6). Samba udaje serwer plików firmy, agent to obserwuje,
 serwer zbiera raporty, dashboard je pokazuje. System niczego nie blokuje — tylko zapisuje dowody.
 
 ```
@@ -122,7 +122,7 @@ Serwer serwuje też sam dashboard z katalogu `dashboard/`.
 
 ### Alarmy e-mail
 
-Gdy adres wejdzie na poziom `fast_enum` (skaner), `brute_force`, `spray` (wiele kont), `bait` (próba na konto-przynętę albo odczyt okruszka) lub `confirmed`,
+Gdy adres wejdzie na poziom `fast_enum` (skaner), `brute_force`, `spray` (wiele kont), `bait` (próba na konto-przynętę albo odczyt okruszka) lub `confirmed` (każde udane logowanie poza kontem admina),
 serwer wysyła mail od razu; dalsze zdarzenia z tego adresu idą w jednym mailu po `alert.cooldown_minutes` (10 min), a wyższy poziom znów od razu.
 Osobny mail przychodzi, gdy agent milczy dłużej niż `alert.agent_silence_minutes` (5 min) i gdy wróci. Mail pokazuje, co adres robił (zliczone po typie, z kontami) i czy to nowy incydent (po 30 minutach ciszy z danego adresu jego kolejny atak znów jest oznaczony jako nowy poziom). Pojedyncze nieudane logowania
 nie trafiają do maili (to głównie szum z Windowsów). Najwyżej 60 maili na godzinę, bez haseł w treści. Domyślnie wyłączone; w laboratorium poczta trafia do lokalnej skrzynki na hoście (`scripts/setup-mail-host.sh`,
@@ -152,5 +152,5 @@ Kto to zrobił, z samego raportu nie wynika. Trzeba to dopasować po czasie do r
 
 - Odczyt lub pobranie pliku ma problemy.
 - API serwera nie ma uwierzytelniania; chroni je nasłuch na `127.0.0.1` i reguła `nft` (`install-loopback-guard.sh`), która wpuszcza
-  na port tylko `root`, `sysmon` i admina. Zostaje ryzyko: atakujący z rootem usunie regułę i przez `GET /api/events` odczyta
+  na port tylko `root`, `sysmon` i admina. Ta sama reguła odcina `backup_srv` od ruchu wychodzącego (także DNS). Zostaje ryzyko: atakujący z rootem usunie regułę i przez `GET /api/events` odczyta
   dowody oraz wyśle fałszywe raporty przez `POST /events`, a sam nasłuch widać w `ss -tln`.

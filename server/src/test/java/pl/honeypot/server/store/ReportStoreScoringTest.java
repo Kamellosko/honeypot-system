@@ -36,7 +36,7 @@ class ReportStoreScoringTest {
     }
 
     private ReportStore open(String marker) throws Exception {
-        return new ReportStore(new JsonlLog(file, M, "event_id"), Set.of("backup_srv"), marker);
+        return new ReportStore(new JsonlLog(file, M, "event_id"), Set.of("backup_srv"), Set.of("svc-admin"), marker);
     }
 
     private static Instant ago(long seconds) {
@@ -135,12 +135,16 @@ class ReportStoreScoringTest {
     }
 
     @Test
-    void acceptedLoginOnDecoyAccountIsConfirmed() throws Exception {
+    void anySuccessfulLoginExceptTheTrustedAdminIsConfirmed() throws Exception {
         ReportStore s = open(MARKER);
-        s.insert(live("a1", "append", ev("auth.success", "198.51.100.7", "backup_srv")));
-        s.insert(live("a1", "append", ev("auth.success", "198.51.100.8", "bob")));
+        s.insert(live("a1", "append", ev("auth.success", "198.51.100.7", "backup_srv")));   // decoy via breadcrumb
+        s.insert(live("a1", "append", ev("auth.success", "198.51.100.8", "a.kowalska")));   // persona, guessed password
+        s.insert(live("a1", "append", ev("auth.success", "198.51.100.9", "svc-admin")));    // the admin's own tunnel
+        s.insert(live("a1", "append", ev("auth.success", "127.0.0.1", "a.kowalska")));      // local test, never an attacker
         assertEquals("confirmed", find(s, "198.51.100.7").threat());
-        assertNull(find(s, "198.51.100.8"), "a login to an ordinary account is not tracked");
+        assertEquals("confirmed", find(s, "198.51.100.8").threat());
+        assertNull(find(s, "198.51.100.9"), "the trusted admin account raises nothing");
+        assertEquals(2, s.attackers().size());
     }
 
     @Test

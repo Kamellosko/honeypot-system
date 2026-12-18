@@ -1,4 +1,4 @@
-Program jest usługą użytkową dla AlmaLinux 9.8 i 10: wykrywa udziały Samby, obserwuje pliki i logi, przechowuje migawki, generuje JSON oraz wysyła raporty przez zweryfikowane HTTPS. Nie jest modułem jądra ani biblioteką do bezpośredniego linkowania. Do integracji z innym systemem służy odbiornik raportów HTTPS.
+Program jest usługą użytkową dla rodziny RHEL 9+ (RHEL, AlmaLinux, Rocky, Oracle Linux, CentOS Stream; jądro Linux ≥ 5.6, bo pliki otwiera przez `openat2`): wykrywa udziały Samby, obserwuje pliki i logi, przechowuje migawki, generuje JSON oraz wysyła raporty przez zweryfikowane HTTPS. Nie jest modułem jądra ani biblioteką do bezpośredniego linkowania. Do integracji z innym systemem służy odbiornik raportów HTTPS.
 
 ## 1. Zawartość
 

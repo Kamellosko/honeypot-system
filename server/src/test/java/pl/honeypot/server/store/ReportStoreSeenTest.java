@@ -41,7 +41,7 @@ class ReportStoreSeenTest {
         }
         Path file = dir.resolve("e.jsonl");
         Files.write(file, lines);
-        ReportStore s = new ReportStore(new JsonlLog(file, M, "event_id"), Set.of(), "");
+        ReportStore s = new ReportStore(new JsonlLog(file, M, "event_id"), Set.of(), Set.of("svc-admin"), "");
 
         assertTrue(s.insert(report(total)).duplicate(), "a recent id is still deduplicated");
         assertFalse(s.insert(report(1)).duplicate(), "the oldest id was forgotten to keep memory bounded");
@@ -58,7 +58,7 @@ class ReportStoreSeenTest {
         }
         Path file = dir.resolve("e.jsonl");
         Files.write(file, lines);
-        ReportStore s = new ReportStore(new JsonlLog(file, M, "event_id"), Set.of(), "");
+        ReportStore s = new ReportStore(new JsonlLog(file, M, "event_id"), Set.of(), Set.of("svc-admin"), "");
 
         assertEquals(5, s.list("a1", null, 5).size());
         assertTrue(s.list("old", null, null).isEmpty(), "the oldest record is beyond the scan limit");
