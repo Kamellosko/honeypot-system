@@ -178,17 +178,47 @@ class ReportStoreScoringTest {
     }
 
     @Test
-    void attackerTableStopsGrowingAtTenThousandButKnownIpsStayLive() throws Exception {
+    void spoofedPingFloodMakesRoomForARealAttackerAndKeepsAlertedIps() throws Exception {
+        List<String> lines = new ArrayList<>();
+        int id = 0;
+        for (int i = 0; i < 5; i++) {
+            lines.add(line(++id, ago(7200 - i), "a1", "append", failure(ip(1))));   // old brute force: alerted
+        }
+        for (int i = 2; i <= 10001; i++) {                                           // one over the cap
+            lines.add(line(++id, ago(3600), "a1", "ping_observed", ping(ip(i))));
+        }
+        for (int i = 0; i < 5; i++) {
+            lines.add(line(++id, ago(60 - i), "a1", "append", failure("203.0.113.50")));
+        }
+        write(lines);
+        ReportStore s = open(MARKER);
+
+        assertEquals("brute_force", find(s, "203.0.113.50").threat());
+        assertNotNull(find(s, ip(1)), "an IP that once alerted is never evicted");
+        assertNotNull(find(s, ip(10001)));
+        assertEquals(10000 - 1000 + 2, s.attackers().size());   // full, one batch evicted, two new
+    }
+
+    @Test
+    void tableFullOfAlertedIpsStillRefusesNewOnes() throws Exception {
         List<String> lines = new ArrayList<>();
         for (int i = 1; i <= 10001; i++) {
-            lines.add(line(i, ago(60), "a1", "tcp_connection_observed", conn(ip(i), 22)));
+            lines.add(line(i, ago(60), "a1", "append", decoyLogin(ip(i))));
         }
-        lines.add(line(10002, ago(30), "a1", "tcp_connection_observed", conn(ip(1), 22)));
         write(lines);
         ReportStore s = open(MARKER);
         assertEquals(10000, s.attackers().size());
         assertNull(find(s, ip(10001)));
-        assertEquals(2, find(s, ip(1)).connections());
+        assertEquals("bait", find(s, ip(1)).threat());
+    }
+
+    private static String ping(String ip) {
+        return ",\"event\":{\"type\":\"net.ping\",\"src\":{\"ip\":\"" + ip + "\"}}";
+    }
+
+    private static String decoyLogin(String ip) {
+        return ",\"event\":{\"type\":\"auth.invalid_user\",\"user\":{\"name\":\"backup_srv\"},"
+                + "\"src\":{\"ip\":\"" + ip + "\"}}";
     }
 
     private static String ip(int i) {

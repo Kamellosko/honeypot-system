@@ -141,18 +141,19 @@ int hp_store_record_log(struct hp_store *s, const char *source,
   return 0;
 }
 
-int hp_store_pending_count(const struct hp_store *s) {
+// Files named '<64 hex><suffix>' in the queue: the sender's shape. Other files do not count.
+static int count_queue(const struct hp_store *s, const char *suffix) {
   int fd = openat(s->pending_fd, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC), count = 0;
   if (fd < 0) return -1;
   DIR *dir = fdopendir(fd);
   if (!dir) { close(fd); return -1; }
   struct dirent *ent;
+  size_t want = 64 + strlen(suffix);
   for (;;) {
     errno = 0;
     ent = readdir(dir);
     if (!ent) { if (errno) count = -1; break; }
-    // Same queue shape as the sender: '<64 hex>.json'; '.rejected' and other files do not count.
-    if (strlen(ent->d_name) == 69 && !strcmp(ent->d_name + 64, ".json") && strspn(ent->d_name, "0123456789abcdef") == 64) {
+    if (strlen(ent->d_name) == want && !strcmp(ent->d_name + 64, suffix) && strspn(ent->d_name, "0123456789abcdef") == 64) {
       if (count == INT_MAX) { count = -1; break; }
       count++;
     }
@@ -160,6 +161,10 @@ int hp_store_pending_count(const struct hp_store *s) {
   if (closedir(dir)) count = -1;
   return count;
 }
+
+int hp_store_pending_count(const struct hp_store *s) { return count_queue(s, ".json"); }
+
+int hp_store_rejected_count(const struct hp_store *s) { return count_queue(s, ".json.rejected"); }
 
 static int open_rooted(int root, const char *relative) {
   return hp_open_beneath(root, relative, O_RDONLY | O_NONBLOCK, 0);

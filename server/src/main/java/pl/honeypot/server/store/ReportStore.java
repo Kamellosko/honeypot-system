@@ -55,8 +55,11 @@ public final class ReportStore {
     // Caps on client-chosen keys, so a stream of made-up values can't grow memory forever.
     private static final int MAX_KEYS = 200;
     private static final int MAX_AGENTS = 1000;
-    // Log text can carry made-up IPs, so the attacker table is capped too; past it new IPs are not tracked.
+    // Log text and spoofed packets (ping, NBNS) can carry made-up IPs, so the attacker table is capped. When it is full,
+    // the EVICT_BATCH least recently seen IPs that never reached an alert level make room; otherwise a flood of spoofed
+    // sources would fill it and the next real attacker would not be tracked.
     private static final int MAX_ATTACKERS = 10000;
+    private static final int EVICT_BATCH = 1000;
 
     // One agent's liveness and running totals. Written under the lock, read without it,
     // so the mutable fields are volatile.
@@ -494,9 +497,13 @@ public final class ReportStore {
         return eps != null && eps.isArray() && eps.size() > 0 ? text(eps.get(0), "ip") : null;
     }
 
-    // Finds or creates the state for a remote IP; null for loopback or when the table is full. Caller holds lock.
+    // Finds or creates the state for a remote IP; null for loopback or when the table is full of alerted IPs.
+    // Caller holds lock.
     private AttackerState attacker(String ip, Instant at) {
-        if (isLoopback(ip) || (!attackers.containsKey(ip) && attackers.size() >= MAX_ATTACKERS)) {
+        if (isLoopback(ip)) {
+            return null;
+        }
+        if (!attackers.containsKey(ip) && attackers.size() >= MAX_ATTACKERS && !evictQuiet()) {
             return null;
         }
         AttackerState s = attackers.computeIfAbsent(ip, k -> {
@@ -514,6 +521,22 @@ public final class ReportStore {
         }
         touched.add(ip);
         return s;
+    }
+
+    // Drops up to EVICT_BATCH least recently seen IPs that never alerted and are not part of the report being indexed.
+    // A batch, not one, so a flood costs one sort per EVICT_BATCH new IPs. Their records stay in the log. Caller holds lock.
+    private boolean evictQuiet() {
+        List<AttackerState> quiet = new ArrayList<>();
+        for (AttackerState s : attackers.values()) {
+            if (!s.everAlerted && s.lastSeen != null && !touched.contains(s.ip)) {
+                quiet.add(s);
+            }
+        }
+        quiet.sort((x, y) -> x.lastSeen.compareTo(y.lastSeen));
+        for (AttackerState s : quiet.subList(0, Math.min(EVICT_BATCH, quiet.size()))) {
+            attackers.remove(s.ip);
+        }
+        return !quiet.isEmpty();
     }
 
     // Remembers when a stage was first reached. Caller holds lock.

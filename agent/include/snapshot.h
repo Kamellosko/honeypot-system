@@ -27,6 +27,7 @@ struct hp_store {
 int hp_store_init(struct hp_store *store, const char *path, const char *id);
 void hp_store_close(struct hp_store *store);
 int hp_store_pending_count(const struct hp_store *store);
+int hp_store_rejected_count(const struct hp_store *store);
 int hp_snapshot_root_seen(struct hp_store *store, const char *root_path);
 int hp_snapshot_mark_root(struct hp_store *store, const char *root_path);
 int hp_snapshot_reconcile_deleted(struct hp_store *store, int root_fd, const char *root_path);

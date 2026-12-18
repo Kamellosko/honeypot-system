@@ -982,7 +982,7 @@ Reakcja na odpowiedź:
 
 Zaparkowanie raportu agent zgłasza jednym raportem `observation_gap` (`source=monitor`, `error=report_rejected`); flaga w procesie (`rejection_reported`) zeruje się po pierwszym przyjętym raporcie, więc serwer odrzucający wszystko nie wywoła łańcucha luk. Po restarcie agenta może powstać jedna kolejna. Stderr jest poza `--dev` zamknięty, dlatego sygnał idzie potokiem raportów, a nie logiem.
 
-Pliki `.rejected` są odkładane na stałe (agent ich nie ponawia i nie czyści) i nie liczą się do limitu kolejki. Powód: bez parkowania jeden zły raport byłby
+Pliki `.rejected` są odkładane na stałe (agent ich nie ponawia) i nie liczą się do limitu kolejki, bo zablokowałyby agenta. Mają własny limit 1000 (`REJECTED_MAX` w `port.c`): powyżej niego odrzucony raport jest usuwany, a zostają najstarsze, które pokazują przyczynę. Powód: bez parkowania jeden zły raport byłby
 ponawiany w nieskończoność jako pierwszy i blokowałby resztę.
 
 ### 4.13 Mechanizmy ochronne w agencie
@@ -1687,7 +1687,7 @@ Raporty v2 biorą adres z `event.src.ip`; `network_context.endpoints[0]` jest za
 
 W linii Samby adres klienta jest w `remote host [...]`, ale linia zawiera też adres serwera (`local host [...]`) oraz nazwę użytkownika wpisaną przez atakującego,
 która może udawać adres. Agent wstawia prawdziwego klienta jako pierwszy (rozdz. 4.8), a serwer liczy tylko `endpoints[0]`. Liczenie wszystkich zrobiłoby
-„atakującego" z samego honeypota i z niewinnych adresów. Tabela jest ograniczona do 10 000 adresów (`MAX_ATTACKERS`).
+„atakującego" z samego honeypota i z niewinnych adresów. Tabela jest ograniczona do 10 000 adresów (`MAX_ATTACKERS`); gdy jest pełna, usuwane jest 1000 najdawniej widzianych adresów bez alarmu (rekordy zostają w logu), a adresy z alarmem zostają zawsze.
 
 ### 7.3 Poziomy zagrożenia
 
@@ -2037,6 +2037,21 @@ Reguła `nft` w osobnej tabeli `inet sysmon_guard` (hook `output`): połączenia
 przy starcie (przed kolektorem i agentem). Agent działa jako root, a tunel SSH administratora łączy się z jego uid, więc nic w
 agencie ani serwerze się nie zmienia. Ochrona nie dotyczy atakującego z rootem (ten usunie regułę) ani samego widoku portu w `ss -tln`.
 Test: `scripts/tests/loopback_guard_test.sh` (tekst reguły oraz działanie w `unshare -Urn`; bez `unshare` test działania jest pomijany).
+
+### 9.6b `install-log-trust.sh` i `check-log-trust.sh`
+
+Agent i serwer ufają znacznikowi programu w linii syslog, ale lokalny użytkownik (np. atakujący na `backup_srv`) może go podać
+sam: `logger -p authpriv.info -t 'sshd[1]' 'Accepted password for backup_srv from <niewinny IP> …'`. Reguła rsyslog
+`/etc/rsyslog.d/00-hp-trust.conf` sprawdza pola, które journald bierze z jądra: `sshd`, `sshd-session` i `hp-pam` muszą mieć
+`_UID=0`, `smbd_audit` musi mieć `_EXE=/usr/sbin/smbd` (smbd pisze z euid użytkownika Samby, więc uid nic nie mówi), a `kernel`
+musi mieć `_TRANSPORT=kernel`. Linie, które nie pasują, są **przenoszone** do `/var/log/hp-untrusted.log` (z dopisanym uid/exe/transport),
+a nie kasowane. Pomyłka w regule nie powoduje więc ślepoty. Instalator sprawdza składnię (`rsyslogd -N1`) i przy błędzie nic nie
+zmienia; `--remove` cofa zmianę. Wymaga wejścia `imjournal` (domyślne w Alma 9).
+
+Po instalacji `sudo scripts/check-log-trust.sh` sprawdza obie strony: podrobione linie od `nobody` lądują w `hp-untrusted.log`, a
+prawdziwe (sonda SSH, `Invalid user`, złe hasło na koncie-przynęcie z linią `hp-pam`, sesja gościa Samby) zostają w logach agenta.
+Ruch idzie z 127.0.0.x, więc serwer nie tworzy atakującego i nie wysyła maila. Linię zapory (`HP-PING`) trzeba sprawdzić ręcznie,
+pingiem z innej maszyny. Skrypt nie jest jeszcze częścią `install-all.sh`. Test offline: `scripts/tests/log_trust_test.sh`.
 
 ### 9.7 `install-all.sh`
 

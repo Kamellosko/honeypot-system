@@ -34,7 +34,10 @@ prawdziwego klienta (`remote host [ipv4:…]` w Sambie, `from <IP>` w sshd). Dal
 (`local host [ipv4:…]` w linii Samby) albo adresy, które atakujący może wpisać w nazwę użytkownika,
 więc liczenie wszystkich zrobiłoby z honeypota i z niewinnych hostów „atakujących".
 
-Tabela ma limit 10 000 adresów (`MAX_ATTACKERS`); po jego osiągnięciu nowe IP nie są śledzone.
+Tabela ma limit 10 000 adresów (`MAX_ATTACKERS`). Gdy jest pełna, serwer usuwa z pamięci 1000 najdawniej widzianych
+adresów, które nigdy nie osiągnęły poziomu alarmowego (ich rekordy zostają w logu). Dzięki temu zalew podrobionych
+źródeł (ping, NBNS) nie zablokuje śledzenia prawdziwego atakującego. Adresy z alarmem nigdy nie są usuwane; dopiero gdy
+cała tabela to takie adresy, nowe IP nie są śledzone.
 
 ## Klasyfikacja (poziom zagrożenia)
 
