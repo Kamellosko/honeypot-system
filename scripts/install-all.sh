@@ -92,7 +92,7 @@ fill_conf() {
 }
 
 step "1/7 Pakiety"
-PKGS=(gcc make curl-devel openssl-devel libtdb-devel java-21-openjdk-devel maven jq rsync)
+PKGS=(gcc make libcurl-devel openssl-devel libtdb-devel java-21-openjdk-devel maven jq rsync)
 MISSING=()
 for p in "${PKGS[@]}"; do rpm -q "$p" >/dev/null 2>&1 || MISSING+=("$p"); done
 if [ ${#MISSING[@]} -eq 0 ]; then
@@ -138,13 +138,21 @@ if [ "$SAMBA" = yes ]; then
   fill_conf
   echo "krok SELinux trwa 1-3 min bez wypisu, nie przerywaj"
   "$REPO/samba_structure/setup-honeypot.sh"
-  # Konto admina dostaje tylko klucz SSH; hasło jest potrzebne do sudo.
-  # shellcheck disable=SC1090
-  ADMIN=$(source "$CONF"; echo "$HP_ADMIN_USER")
+fi
+# Konto admina dostaje tylko klucz SSH; hasło jest potrzebne do sudo. Sprawdzane przy każdym uruchomieniu
+# (także gdy wabik pominięty), żeby nieudane passwd nie zostawiło konta bez hasła na zawsze.
+# shellcheck disable=SC1090
+ADMIN=$( [ -f "$REPO/samba_structure/honeypot.conf" ] && source "$REPO/samba_structure/honeypot.conf"; echo "${HP_ADMIN_USER:-svc-admin}")
+if id "$ADMIN" >/dev/null 2>&1; then
   case "$(passwd -S "$ADMIN" 2>/dev/null | awk '{print $2}')" in
     P|PS) echo "$ADMIN ma już hasło" ;;
-    *) if have_tty; then printf '\nUstaw hasło do sudo dla %s:\n' "$ADMIN" >/dev/tty; passwd "$ADMIN" </dev/tty >/dev/tty 2>&1
-       else echo "UWAGA: brak terminala, konto $ADMIN nie ma hasła do sudo. Ustaw je ręcznie: sudo passwd $ADMIN" >&2; fi ;;
+    *) if have_tty; then
+         printf '\nUstaw hasło do sudo dla %s:\n' "$ADMIN" >/dev/tty
+         for _ in 1 2 3; do passwd "$ADMIN" </dev/tty >/dev/tty 2>&1 && break; echo "  spróbuj jeszcze raz" >/dev/tty; done
+       fi
+       case "$(passwd -S "$ADMIN" 2>/dev/null | awk '{print $2}')" in
+         P|PS) ;; *) echo "UWAGA: konto $ADMIN nie ma hasła do sudo. Ustaw je:  sudo passwd $ADMIN" >&2 ;;
+       esac ;;
   esac
 fi
 
