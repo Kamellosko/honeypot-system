@@ -453,13 +453,99 @@ function highlightJson(text) {
   return out + esc(text.slice(last));
 }
 
+const EVENT_TITLES = {
+  "net.scan": "Skan portów", "net.connection": "Połączenie TCP", "net.probe": "Sonda usługi",
+  "net.nbns_query": "Zapytanie NetBIOS", "net.ping": "Ping", "auth.failure": "Nieudane logowanie",
+  "auth.success": "Udane logowanie", "auth.invalid_user": "Logowanie na nieistniejące konto",
+  "auth.attempt": "Próba logowania", "auth.denied": "Odmowa dostępu", "auth.anonymous": "Sesja anonimowa",
+  "samba.audit": "Audyt Samby", "file.change": "Zmiana pliku", "log.entry": "Wpis w logu",
+  "system.heartbeat": "Heartbeat agenta", "system.unknown": "Nierozpoznane zdarzenie",
+};
+const SEVERITY_TONE = { low: "info", medium: "warn", high: "danger", critical: "danger" };
+const DETAIL_LABELS = { ports: "liczba portów", scan: "rodzaj skanu", window_seconds: "okno (s)" };
+
+function kvRow(label, valueHtml) {
+  return valueHtml ? `<dt>${esc(label)}</dt><dd>${valueHtml}</dd>` : "";
+}
+
+function endpointHtml(ep) {
+  if (!ep || !ep.ip) return "";
+  return ipTag(ep.ip, ep.port) + (ep.mac ? ` <span class="sub">MAC ${esc(ep.mac)}</span>` : "");
+}
+
+// Readable summary of one report; the raw JSON stays below it. Everything from reports goes through esc().
+function renderDetail(r) {
+  const ev = r.event || {};
+  const title = EVENT_TITLES[ev.type] || ev.type || r.operation || "Zdarzenie";
+  const tone = SEVERITY_TONE[ev.severity] || "info";
+  const rows = [];
+  if (r.event) {
+    rows.push(kvRow("Źródło", endpointHtml(ev.src)));
+    rows.push(kvRow("Cel", endpointHtml(ev.dst)));
+    rows.push(kvRow("Konto", ev.user && ev.user.name ? esc(ev.user.name) : ""));
+    rows.push(kvRow("Usługa", ev.service ? esc(ev.service) : ""));
+    rows.push(kvRow("Akcja", ev.action ? esc(ev.action) : ""));
+    rows.push(kvRow("Wynik", ev.outcome && ev.outcome !== "unknown" ? esc(ev.outcome) : ""));
+    rows.push(kvRow("Dane uwierzytelniające", ev.credential ? esc(JSON.stringify(ev.credential)) : ""));
+    const d = ev.detail && typeof ev.detail === "object" ? Object.entries(ev.detail) : [];
+    rows.push(kvRow("Szczegóły", d.length
+      ? d.map(([k, v]) => `<span class="sub">${esc(DETAIL_LABELS[k] || k)}:</span> ${esc(v !== null && typeof v === "object" ? JSON.stringify(v) : v)}`).join("<br>") : ""));
+  } else if (r.connection) {
+    const c = r.connection, peer = c.peer || {};
+    rows.push(kvRow("Źródło", peer.ip ? ipTag(peer.ip, c.peer_port) : ""));
+    rows.push(kvRow("Cel", `${esc(c.local_ip)}:${esc(c.local_port)}`));
+  }
+  rows.push(kvRow("Ścieżka", r.path ? esc(r.path) : ""));
+  rows.push(kvRow("Poprzednia ścieżka", r.previous_path ? esc(r.previous_path) : ""));
+  const m = r.metadata;
+  if (m && (m.old_size != null || m.new_size != null)) {
+    rows.push(kvRow("Rozmiar", `${m.old_size == null ? "∅" : esc(m.old_size)} → ${m.new_size == null ? "∅" : esc(m.new_size)} B`));
+  }
+  rows.push(kvRow("Klasyfikacja", r.analysis && r.analysis.classification ? esc(r.analysis.classification) : ""));
+  rows.push(kvRow("Agent", esc(r.agent_id)));
+  rows.push(kvRow("Zaobserwowano", r.observed_at ? esc(fmtTime(r.observed_at)) : ""));
+  rows.push(kvRow("Odebrano", r.received_at ? esc(fmtTime(r.received_at)) : ""));
+  rows.push(kvRow("Nr zdarzenia", r.event_id != null ? esc(r.event_id) : ""));
+  if (r.error) rows.push(kvRow("Błąd", esc(r.error)));
+  return `<div class="detail-head tone-${tone}"><b>${esc(title)}</b>`
+    + (ev.severity ? ` <span class="badge badge-${tone}">${esc(ev.severity)}</span>` : "") + `</div>`
+    + `<dl class="kv">${rows.join("")}</dl>`;
+}
+
+// Every field of the report as "path: value" rows, nulls and empty values included.
+function flatten(v, path, out) {
+  if (v !== null && typeof v === "object") {
+    const keys = Array.isArray(v) ? v.map((_, i) => i) : Object.keys(v);
+    if (keys.length) { for (const k of keys) flatten(v[k], path ? `${path}.${k}` : String(k), out); return out; }
+    v = Array.isArray(v) ? "[]" : "{}";
+  }
+  out.push([path, v === null ? "null" : String(v)]);
+  return out;
+}
+
+function tabsHtml(r, json) {
+  const ev = Array.isArray(r.evidence) ? r.evidence : [];
+  const evidence = ev.map((e, i) => `<div class="evline"><span class="sub">${i + 1}</span>`
+    + `<pre class="evidence">${esc(typeof e === "string" ? e : JSON.stringify(e, null, 2))}</pre></div>`).join("");
+  const all = flatten(r, "", []).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+  const tabs = [
+    ["summary", "podsumowanie", renderDetail(r)],
+    ...(ev.length ? [["evidence", `dowody (${ev.length})`, evidence]] : []),
+    ["fields", "wszystkie pola", `<dl class="kv">${all}</dl>`],
+    ["json", "JSON", `<pre>${highlightJson(json)}</pre>`],
+  ];
+  return `<div class="tabs" role="tablist">${tabs.map(([id, label], i) =>
+      `<button type="button" role="tab" class="tab${i ? "" : " active"}" data-tab="${id}">${esc(label)}</button>`).join("")}</div>`
+    + tabs.map(([id, , html], i) => `<div class="tabpanel${i ? " hidden" : ""}" data-panel="${id}">${html}</div>`).join("");
+}
+
 function openDrawer(id) {
   const r = reportsById.get(id);
   if (!r) return;
   drawerOpener = document.activeElement;
   currentJson = JSON.stringify(r, null, 2);
   el("drawer-title").textContent = `${r.source} / ${r.operation}`;
-  el("drawer-body").innerHTML = highlightJson(currentJson);
+  el("drawer-body").innerHTML = tabsHtml(r, currentJson);
   el("drawer").classList.remove("hidden");
   el("drawer-close").focus();
 }
@@ -578,6 +664,12 @@ el("events").addEventListener("keydown", (e) => {
   if (tr && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openDrawer(tr.dataset.id); }
 });
 el("drawer-close").addEventListener("click", closeDrawer);
+el("drawer-body").addEventListener("click", (e) => {
+  const b = e.target.closest("button.tab");
+  if (!b) return;
+  for (const t of el("drawer-body").querySelectorAll(".tab")) t.classList.toggle("active", t === b);
+  for (const p of el("drawer-body").querySelectorAll(".tabpanel")) p.classList.toggle("hidden", p.dataset.panel !== b.dataset.tab);
+});
 el("copy-json").addEventListener("click", copyJson);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
 
