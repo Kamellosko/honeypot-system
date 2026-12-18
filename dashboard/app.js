@@ -103,7 +103,7 @@ function typeTone(t) {
 
 // Threat levels from /api/attackers, most serious first.
 const THREATS = {
-  confirmed: { label: "POTWIERDZONY", tone: "danger", hint: "zalogował się na konto-wabik" },
+  confirmed: { label: "POTWIERDZONY", tone: "danger", hint: "udane logowanie (konto-przynęta albo persona)" },
   bait: { label: "PRZYNĘTA", tone: "danger", hint: "próba na konto-przynętę albo odczyt pliku-przynęty" },
   spray: { label: "SPRAYING", tone: "danger", hint: "próby na 4+ różnych kontach w godzinę" },
   brute_force: { label: "BRUTE FORCE", tone: "danger", hint: "5+ nieudanych logowań w 10 min" },

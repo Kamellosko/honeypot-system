@@ -26,7 +26,7 @@ class ReportHandlerTest {
     void start() throws Exception {
         Path dir = Files.createTempDirectory("hp-handler");
         ReportStore store = new ReportStore(new JsonlLog(dir.resolve("e.jsonl"), new ObjectMapper(), "event_id"),
-                Set.of(), "");
+                Set.of(), Set.of("svc-admin"), "");
         app = Javalin.create().post("/events", new ReportHandler(store, 8443)).start(0);
         port = app.port();
     }

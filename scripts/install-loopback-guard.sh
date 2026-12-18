@@ -4,6 +4,12 @@
 # backup_srv, dostaje "connection refused", dokladnie jak przy zamknietym porcie. Bez zmian w agencie i serwerze.
 # Samo istnienie nasluchu widac nadal w `ss -tln` (bez nazwy procesu dzieki hidepid=2); tego nie da sie ukryc.
 #
+# Druga regula: konto-przyneta (backup_srv) daje atakujacemu prawdziwy shell, wiec jego procesy nie moga otwierac
+# NOWYCH polaczen poza lo (w tym DNS), zeby nie atakowal z wabika innych maszyn. Jego sesja SSH dziala dalej (to ruch
+# przychodzacy). drop, nie reject: wyglada jak firma z ostrym firewallem. backup_srv nie ma roota ani sudo, wiec reguly
+# nie zdejmie; zrobi to dopiero po eskalacji uprawnien. Prob nie logujemy w nft: linia jadra z SRC=/DST= trafilaby do
+# licznika skanow agenta; wywolane polecenia (curl, ssh, nc) i tak zapisuje auditd.
+#
 # Regula nft w osobnej tabeli `inet sysmon_guard` (firewalld jej nie rusza), ladowana przy starcie przez
 # sysmon-guard.service. Idempotentne. Cofniecie: sudo scripts/install-loopback-guard.sh --remove
 #
@@ -11,6 +17,8 @@
 #   HP_ADMIN_USER   konto admina (domyslnie svc-admin)
 #   HP_GUARD_PORT   port kolektora (domyslnie server.port z /etc/sysmon/collector.properties, inaczej 8443)
 #   HP_GUARD_UIDS   lista uid zamiast sprawdzania kont, np. "0 995 1001" (do testow)
+#   HP_EGRESS_USERS konta bez ruchu wychodzacego (domyslnie HP_SHELL_DECOY_USER, inaczej backup_srv)
+#   HP_EGRESS_UIDS  lista uid zamiast HP_EGRESS_USERS (do testow; "" = bez blokady)
 #   HP_GUARD_RENDER=1   tylko wypisz regule i wyjdz, nic nie instaluj
 set -euo pipefail
 
@@ -43,12 +51,26 @@ else
 fi
 UIDS=$(IFS=,; echo "${ids[*]}" | sed 's/,/, /g')
 
+if [ -n "${HP_EGRESS_UIDS+x}" ]; then
+  read -r -a eg <<<"$HP_EGRESS_UIDS"
+else
+  eg=()
+  for u in ${HP_EGRESS_USERS:-${HP_SHELL_DECOY_USER:-backup_srv}}; do
+    if id -u "$u" >/dev/null 2>&1; then eg+=("$(id -u "$u")")
+    else echo "UWAGA: brak konta '$u', jego ruch wychodzący nie jest blokowany." >&2; fi
+  done
+fi
+for i in "${ids[@]}" "${eg[@]}"; do case "$i" in ''|*[!0-9]*) echo "Zły uid: '$i'" >&2; exit 1 ;; esac; done
+EGRESS=""
+[ "${#eg[@]}" -gt 0 ] && EGRESS="
+    meta skuid { $(IFS=,; echo "${eg[*]}" | sed 's/,/, /g') } oifname != \"lo\" ct state new drop"
+
 RULES="table inet sysmon_guard
 delete table inet sysmon_guard
 table inet sysmon_guard {
   chain out {
     type filter hook output priority 0; policy accept;
-    oifname \"lo\" tcp dport $PORT meta skuid != { $UIDS } reject with tcp reset
+    oifname \"lo\" tcp dport $PORT meta skuid != { $UIDS } reject with tcp reset$EGRESS
   }
 }"
 
@@ -82,3 +104,5 @@ systemctl daemon-reload
 systemctl enable sysmon-guard >/dev/null
 systemctl restart sysmon-guard
 echo "Strażnik loopbacka: port $PORT dostępny tylko dla uid $UIDS (reszta: connection refused)."
+[ -n "$EGRESS" ] && echo "Ruch wychodzący zablokowany dla uid ${eg[*]} (nowe połączenia poza lo, także DNS)."
+true

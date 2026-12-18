@@ -12,6 +12,8 @@
 #
 # Zmienne (opcjonalne):
 #   KEYSTORE_PASS=changeit     hasło do keystore (musi zgadzać się z gen-certs)
+#   HP_ADMIN_USER, HP_SHELL_DECOY_USER   konto admina (logowanie bez alarmu) i konto-przynęta; domyślnie z
+#                              samba_structure/honeypot.conf, inaczej svc-admin i backup_srv
 set -euo pipefail
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -22,6 +24,12 @@ fi
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 REPO=$(dirname "$SCRIPT_DIR")
 SERVER_DIR="$REPO/server"
+# Konta do wykrywania: admin loguje się bez alarmu, każde inne udane logowanie to przejęcie.
+ADMIN_USER="${HP_ADMIN_USER:-$(source "$REPO/samba_structure/honeypot.conf" 2>/dev/null; echo "${HP_ADMIN_USER:-svc-admin}")}"
+DECOY_USER="${HP_SHELL_DECOY_USER:-$(source "$REPO/samba_structure/honeypot.conf" 2>/dev/null; echo "${HP_SHELL_DECOY_USER:-backup_srv}")}"
+for u in "$ADMIN_USER" "$DECOY_USER"; do
+  case "$u" in ''|*[!A-Za-z0-9._-]*) echo "Złe konto w konfiguracji: '$u'" >&2; exit 1 ;; esac
+done
 DASH_DIR="$REPO/dashboard"
 KEYSTORE_PASS="${KEYSTORE_PASS:-${KEYSTORE_PASSWORD:-changeit}}"   # ta sama zmienna co w gen-certs.sh
 umask 077
@@ -76,6 +84,8 @@ server.keystore=/etc/sysmon/collector.p12
 server.keystore.password=$KEYSTORE_PASS
 data.dir=/var/lib/sysmon
 dashboard.dir=/opt/sysmon/dashboard
+detection.trusted.accounts=$ADMIN_USER
+detection.confirm.accounts=$DECOY_USER
 EOF
 if [ -n "$ALERT_LINES" ]; then
   printf '%s\n' "$ALERT_LINES" >> /etc/sysmon/collector.properties

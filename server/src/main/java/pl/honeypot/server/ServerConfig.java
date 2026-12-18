@@ -23,6 +23,7 @@ public record ServerConfig(
         String keystorePassword,
         Path dashboardDir,
         Set<String> confirmAccounts,
+        Set<String> trustedAccounts,
         String breadcrumbMarker,
         AlertConfig alert,
         int cleanupContactDays) {
@@ -47,9 +48,9 @@ public record ServerConfig(
             throw new IOException("keystore file not found: " + keystore);
         }
 
-        String accs = p.getProperty("detection.confirm.accounts", "backup_srv");
-        Set<String> confirmAccounts = Arrays.stream(accs.split(","))
-                .map(String::trim).filter(x -> !x.isEmpty()).collect(Collectors.toSet());
+        Set<String> confirmAccounts = list(p.getProperty("detection.confirm.accounts", "backup_srv"));
+        // Accounts allowed to log in without an alarm (the admin's key-only account); any other successful login is hostile.
+        Set<String> trustedAccounts = list(p.getProperty("detection.trusted.accounts", "svc-admin"));
         String marker = p.getProperty("detection.breadcrumb.marker", "kopia_zapasowa.sh").trim();
 
         int cleanupDays = wholeNumber(p, "cleanup.contact_days", "7");   // 0 turns cleanup off
@@ -62,9 +63,14 @@ public record ServerConfig(
                 p.getProperty("server.keystore.password", ""),
                 Path.of(p.getProperty("dashboard.dir", "../dashboard")),
                 confirmAccounts,
+                trustedAccounts,
                 marker,
                 AlertConfig.from(p),
                 cleanupDays);
+    }
+
+    private static Set<String> list(String csv) {
+        return Arrays.stream(csv.split(",")).map(String::trim).filter(x -> !x.isEmpty()).collect(Collectors.toSet());
     }
 
     // A non-negative integer setting; a bad value names the key instead of dying with a bare NumberFormatException.

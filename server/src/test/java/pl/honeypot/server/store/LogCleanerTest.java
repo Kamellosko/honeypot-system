@@ -38,7 +38,7 @@ class LogCleanerTest {
     }
 
     private ReportStore store(Path f) throws Exception {
-        return new ReportStore(new JsonlLog(f, M, "event_id"), Set.of(), "");
+        return new ReportStore(new JsonlLog(f, M, "event_id"), Set.of(), Set.of("svc-admin"), "");
     }
 
     @Test

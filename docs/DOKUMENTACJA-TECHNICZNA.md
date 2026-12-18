@@ -29,13 +29,31 @@ Dokument opisuje *co* i *dlaczego*; kod nie jest tu kopiowany, bo kopie się roz
 
 ### 1.1 Cel
 
-Maszyna AlmaLinux 9.8 udaje serwer plików działu finansów małej firmy (Samba + SSH). Nikt uprawniony nie ma powodu się z nią łączyć,
+Maszyna z rodziny RHEL 9+ (wdrożenie wzorcowe: AlmaLinux 9.8) udaje serwer plików działu finansów małej firmy (Samba + SSH). Nikt uprawniony nie ma powodu się z nią łączyć,
 więc każdy kontakt z jej usługami jest zdarzeniem wartym zapisania. System **niczego nie blokuje i nie odpowiada na atak**. Zbiera dowody:
 
 - jakie pliki w udziałach zostały utworzone, zmienione, przeniesione, usunięte (z pełną treścią i diffem),
 - jakie próby logowania (udane i nieudane) padły w logach Samby i SSH,
 - kto (jaki adres IP, a w tej samej sieci L2 także MAC) łączył się z usługami TCP,
 - czy agent nadal żyje (heartbeat) oraz kiedy sam przestał coś widzieć (`observation_gap`).
+
+**Platforma:** rodzina RHEL 9+ (RHEL, AlmaLinux, Rocky Linux, Oracle Linux, CentOS Stream 9/10), jądro Linux **≥ 5.6**. Projekt jest
+rozwijany i sprawdzany na AlmaLinux 9.8; pozostałe dystrybucje z rodziny różnią się tylko sposobem włączenia repozytoriów CRB i EPEL,
+co obsługuje `install-all.sh`. Wymagania jądra wynikają z agenta:
+
+| Funkcja jądra | Od wersji | Użycie |
+|---|---|---|
+| `openat2` z `RESOLVE_BENEATH`, `RESOLVE_NO_SYMLINKS`, `RESOLVE_NO_MAGICLINKS` | **5.6** | każde otwarcie pliku pod korzeniem (`io.c`); brak ścieżki zastępczej |
+| `getrandom` | 3.17 | identyfikatory raportów |
+| `renameat2` z `RENAME_NOREPLACE` | 3.15 | kolejka raportów |
+| netlink `sock_diag` (`inet_diag`) | 3.3 | połączenia TCP |
+| `inotify` | 2.6.13 | obserwacja udziałów |
+| `nft`: tablica `inet`, `meta skuid`, `ct state`, `reject with tcp reset` | ok. 3.18 | strażnik (9.6a) |
+
+RHEL 8 (jądro 4.18) nie ma `openat2`, więc nie jest wspierany. Debian i Ubuntu mają wystarczające jądro, ale inne ścieżki logów
+(`auth.log`, `syslog`), domyślny format czasu rsyslog, PAM (`common-auth`) i zaporę; nie są wspierane.
+`scripts/check-platform.sh` sprawdza oba warunki i przerywa `install-all.sh` oraz `install-agent-service.sh` (test:
+`scripts/tests/platform_test.sh`).
 
 ### 1.2 Model zagrożeń
 
@@ -123,7 +141,7 @@ Wdrożenie jest **jednomaszynowe**: Samba, agent, kolektor i dashboard działaj�
 | `server/config/server.properties` | konfiguracja deweloperska |
 | `server/scripts/gen-certs.sh` | lokalne CA i certyfikat serwera, keystore PKCS12 |
 | `dashboard/` | `index.html`, `app.js`, `style.css` (statyczne, serwowane przez kolektor) |
-| `scripts/` | `install-all.sh`, `doctor.sh`, instalatory usług, `setup-realism.sh`, `setup-lan-chatter.sh`, `setup-mail-host.sh`, `sync-events.sh` |
+| `scripts/` | `install-all.sh`, `check-platform.sh` (RHEL 9+, jądro ≥ 5.6), `doctor.sh`, instalatory usług, `setup-realism.sh`, `setup-lan-chatter.sh`, `setup-mail-host.sh`, `sync-events.sh` |
 | `samba_structure/` | **obowiązująca** persona „Dział Finansów": `honeypot.conf.example`, `setup-honeypot.sh` |
 | `docs/` | dokumentacja (ten plik, instrukcja wdrożenia, opisy historyczne, PDF) |
 
@@ -534,7 +552,8 @@ Plik `.properties` jako pierwszy argument (domyślnie `config/server.properties`
 | `server.keystore.password` | **wymagane, niepuste** | hasło keystore |
 | `data.dir` | `data` | katalog `events.jsonl` (tworzony przy starcie) |
 | `dashboard.dir` | `../dashboard` | katalog statycznego dashboardu; pusty lub nieistniejący = nie serwuj |
-| `detection.confirm.accounts` | `backup_srv` | konta-przynęty; udane logowanie = `confirmed`, każda próba = `bait` |
+| `detection.confirm.accounts` | `backup_srv` | konta-przynęty; każda próba logowania = `bait` |
+| `detection.trusted.accounts` | `svc-admin` | konta, które logują się bez alarmu (admin, tylko klucz); każde inne udane logowanie = `confirmed` |
 | `detection.breadcrumb.marker` | `kopia_zapasowa.sh` | fragment treści logu oznaczający odczyt okruszka |
 | `alert.enabled` | `false` | alarmy e-mail (rozdz. 7.6) |
 | `alert.smtp.host` | **wymagany przy `alert.enabled=true`** | serwer SMTP (laboratorium: przekaźnik na hoście, `192.168.56.1`) |
@@ -656,7 +675,7 @@ więc **każde zdalne IP** widziane w połączeniach lub nieudanych logowaniach 
 |---|---|---|
 | `tcp_connection_observed` | `connection.peer.ip`, `.mac`, `connection.local_port` | połączenie (i port lokalny do wykrywania skanów) |
 | `event.type: auth.failure`, `auth.denied` | `event.src.ip` | nieudane logowanie |
-| `event.type: auth.success` z `event.user.name` z `detection.confirm.accounts` | `event.src.ip` | `confirmed` (udane logowanie na konto-przynętę) |
+| `event.type: auth.success` z kontem spoza `detection.trusted.accounts` | `event.src.ip` | `confirmed` (udane logowanie: konto-przynęta albo persona) |
 | `event.type: samba.audit`, którego `content` zawiera `detection.breadcrumb.marker` | `event.src.ip` | flaga `breadcrumb_read` (marker w innym tekście, np. w nazwie użytkownika SSH, jest ignorowany) |
 | `event.type: net.scan` | `event.src.ip` | flaga `scanned` (skan wykryty przez agenta) |
 | `event.type: net.probe` | `event.src.ip` | flaga `probed` (nie jest nieudanym logowaniem ani połączeniem) |
@@ -681,7 +700,7 @@ Kod: `server/src/main/java/pl/honeypot/server/store/ReportStore.java`, stałe `*
 
 | Poziom | Dashboard | Warunek | Znaczenie | Mail |
 |---|---|---|---|---|
-| `confirmed` | POTWIERDZONY | udane logowanie na konto z `detection.confirm.accounts` | pewny atak: hasło tego konta nie jest do zgadnięcia, leży tylko w okruszku | tak |
+| `confirmed` | POTWIERDZONY | udane logowanie (SSH lub SMB) na konto spoza `detection.trusted.accounts` | pewny atak: na wabiku nikt uprawniony się nie loguje poza adminem; hasło `backup_srv` leży tylko w okruszku, hasło persony ktoś zgadł | tak |
 | `bait` | PRZYNĘTA | próba logowania na konto-przynętę (także z błędnym hasłem) albo odczyt okruszka | atakujący przeszukał udziały i znalazł przynętę | tak |
 | `spray` | SPRAYING | ≥ 4 różne konta z jednego IP w 60 min | to samo hasło na wielu kontach; Windows sam próbuje zwykle 2 kont | tak |
 | `brute_force` | BRUTE FORCE | ≥ 5 nieudanych logowań (w tym `auth.denied`) z jednego IP w 10 min | zgadywanie haseł | tak |
@@ -801,7 +820,7 @@ opisuje `samba_structure/ustalenia-konfiguracja.md`.
 | Hostname | `fs-finanse` (`HP_HOSTNAME`), strefa `Europe/Warsaw`, locale `pl_PL.UTF-8` |
 | `svc-admin` | **prawdziwy administrator**: tylko klucz SSH (`Match User`, `AuthenticationMethods publickey`), `wheel`; nigdy nie generuje nieudanych logowań |
 | `backup_srv` | konto SSH z powłoką, **przynęta**; jego hasło leży w okruszku w udziale `Archiwum$` |
-| `a.kowalska`, `m.nowak`, `k.wisniewska`, `p.zielinski`, `administrator` | konta tylko-Samba (`/sbin/nologin`), członkowie grupy `finanse`; każde udane logowanie to atakujący |
+| `a.kowalska`, `m.nowak`, `k.wisniewska`, `p.zielinski`, `administrator` | konta tylko-Samba (`/sbin/nologin`), członkowie grupy `finanse`; każde udane logowanie to atakujący (serwer: `confirmed`) |
 
 Skrypt waliduje wymagane pola (`HP_SHELL_DECOY_PASS`, `HP_ADMIN_PUBKEY`, hasła każdego konta Samby) i przerywa, jeśli któreś jest puste.
 
@@ -874,8 +893,19 @@ Nic więcej nie robi: nie rusza środowiska graficznego, swapu ani IPv6. MAC, DM
 Reguła `nft` w osobnej tabeli `inet sysmon_guard` (hook `output`): połączenia na `lo` z portem kolektora od uid spoza listy
 `root`, `sysmon`, `HP_ADMIN_USER` dostają `reject with tcp reset`, czyli to samo, co zamknięty port. Ładuje ją `sysmon-guard.service`
 przy starcie (przed kolektorem i agentem). Agent działa jako root, a tunel SSH administratora łączy się z jego uid, więc nic w
-agencie ani serwerze się nie zmienia. Ochrona nie dotyczy atakującego z rootem (ten usunie regułę) ani samego widoku portu w `ss -tln`.
-Test: `scripts/tests/loopback_guard_test.sh` (tekst reguły oraz działanie w `unshare -Urn`; bez `unshare` test działania jest pomijany).
+agencie ani serwerze się nie zmienia. Ochrona nie ukrywa samego widoku portu w `ss -tln`.
+
+Druga reguła w tym samym łańcuchu: procesy kont z `HP_EGRESS_USERS` (domyślnie konto-przynęta `backup_srv`) nie otwierają **nowych**
+połączeń poza `lo`: `meta skuid { … } oifname != "lo" ct state new drop`. Dotyczy TCP, UDP (także DNS) i ICMP, IPv4 i IPv6.
+Sesja SSH atakującego działa, bo to połączenie przychodzące. `drop` daje timeout, jak w firmie z ostrym firewallem. `backup_srv`
+nie ma roota ani sudo, więc reguły nie zdejmie; dopiero eskalacja uprawnień by to umożliwiła. Prób nie logujemy w `nft` (linia jądra
+z `SRC=`/`DST=` wpadłaby do licznika skanów agenta); wywołane polecenia (`curl`, `ssh`, `nc`) zapisuje auditd. `install-all.sh`
+instaluje strażnika zawsze, także z `--no-realism`. Gdy konta-przynęty nie ma, skrypt ostrzega i pomija tę regułę.
+Sprawdzenie na wabiku: `sudo -u backup_srv curl -m5 https://1.1.1.1` → timeout, `sudo -u backup_srv getent hosts example.com` → brak
+odpowiedzi; logowanie `ssh backup_srv@wabik` działa.
+
+Test: `scripts/tests/loopback_guard_test.sh` (tekst obu reguł oraz ich działanie w `unshare -Urn`, ruch wychodzący przez interfejs
+`dummy`; bez `unshare` test działania jest pomijany).
 
 ### 9.6b `install-log-trust.sh` i `check-log-trust.sh`
 

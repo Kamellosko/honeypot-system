@@ -24,6 +24,7 @@ if [ "$(id -u)" -ne 0 ]; then
   echo "Uruchom jako root:  sudo SERVER_IP=<adres_S> $0" >&2
   exit 1
 fi
+"$(dirname "$0")/check-platform.sh" || exit 1   # jądro < 5.6 = agent ślepy (brak openat2)
 SERVER_IP="${SERVER_IP:-127.0.0.1}"   # serwer na tej samej maszynie
 SERVER_PORT="${SERVER_PORT:-8443}"
 AGENT_ID="${AGENT_ID:-$(hostname -s)}"

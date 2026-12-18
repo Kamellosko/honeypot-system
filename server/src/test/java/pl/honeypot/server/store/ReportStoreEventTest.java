@@ -18,7 +18,7 @@ class ReportStoreEventTest {
     @BeforeEach
     void init() throws Exception {
         store = new ReportStore(new JsonlLog(Files.createTempDirectory("hp-store").resolve("e.jsonl"), M, "event_id"),
-                Set.of(), "");
+                Set.of(), Set.of("svc-admin"), "");
     }
 
     private JsonNode report(int schema, String classification, String networkContext, String event) throws Exception {

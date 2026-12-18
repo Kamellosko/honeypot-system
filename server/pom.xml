@@ -6,7 +6,7 @@
 
     <groupId>pl.honeypot</groupId>
     <artifactId>honeypot-server</artifactId>
-    <version>0.4.9</version>
+    <version>0.5.1</version>
     <packaging>jar</packaging>
 
     <properties>

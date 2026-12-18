@@ -38,7 +38,7 @@ class ReportHandlerPathsTest {
     }
 
     private void start() throws Exception {
-        store = new ReportStore(new JsonlLog(dir.resolve("e.jsonl"), new ObjectMapper(), "event_id"), Set.of(), "");
+        store = new ReportStore(new JsonlLog(dir.resolve("e.jsonl"), new ObjectMapper(), "event_id"), Set.of(), Set.of("svc-admin"), "");
         app = Javalin.create().post("/events", new ReportHandler(store, SERVER_PORT)).start(0);
     }
 

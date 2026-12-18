@@ -12,6 +12,10 @@ Polecenia mają znacznik, na której maszynie się je wpisuje:
 | **[Alma]** | wabik (AlmaLinux 9.8) |
 | **[Test]** | maszyna „atakująca" (Linux Mint lub inna, z `smbclient`) |
 
+Instrukcja jest pisana dla AlmaLinux 9.8. Inny system z rodziny RHEL 9+ (RHEL, Rocky, Oracle Linux, CentOS Stream) instaluje się
+tak samo, potrzebne jest jądro ≥ 5.6; na RHEL maszyna musi być najpierw zarejestrowana (`subscription-manager register`), bo
+`install-all.sh` włącza repozytorium CodeReady Builder przez `subscription-manager`.
+
 Prompt zdradza, gdzie jesteś: `kamil@kamil-lp:~$` to host, `user@user-VirtualBox:~$` to maszyna testowa,
 `[svc-admin@fs-finanse ~]$` to Alma jako administrator, a `[backup_srv@fs-finanse ~]$` to Alma w skórze „atakującego".
 Komendy do serwera i agenta wpisuj tylko w oknie administratora.
@@ -348,12 +352,15 @@ systemctl is-active smb nmb sys-auditd sysmon-collector
 
 Cztery razy `active`.
 
-`install-all.sh` instaluje też strażnika portu kolektora (`scripts/install-loopback-guard.sh`, usługa `sysmon-guard`):
+`install-all.sh` instaluje też (zawsze, także z `--no-realism`) strażnika (`scripts/install-loopback-guard.sh`, usługa `sysmon-guard`):
 reguła `nft` sprawia, że `127.0.0.1:8443` odpowiada tylko dla `root` (agent), `sysmon` i `svc-admin` (tunel SSH do dashboardu).
 Zalogowany atakujący (`backup_srv`) dostaje `connection refused`, jak przy zamkniętym porcie, więc nie zobaczy w `curl` dashboardu
 ani własnego adresu z etykietą `confirmed`. Samo istnienie nasłuchu widać w `ss -tln`, bez nazwy procesu. Cofnięcie:
 `sudo scripts/install-loopback-guard.sh --remove`. Sprawdzenie: jako `backup_srv` `curl -sk https://127.0.0.1:8443/api/version`
 ma dać `Connection refused`, a jako administrator przez tunel dashboard działa.
+
+Ta sama usługa blokuje `backup_srv` nowe połączenia wychodzące poza `lo` (także DNS), żeby atakujący nie atakował z wabika
+innych maszyn. Sprawdzenie: `sudo -u backup_srv curl -m5 https://1.1.1.1` kończy się timeoutem, a `ssh backup_srv@<wabik>` działa.
 
 Gdyby po restarcie nie dało się zalogować (rzadko, `hidepid` z `logind`), z konsoli VirtualBoxa usuń
 z `/etc/fstab` linię zaczynającą się od `proc /proc` i wykonaj `mount -o remount,hidepid=0 /proc`.

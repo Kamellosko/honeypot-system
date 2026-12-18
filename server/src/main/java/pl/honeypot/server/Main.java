@@ -41,7 +41,7 @@ public final class Main {
         // Every agent report lands in data/events.jsonl, deduplicated by report_id.
         ReportStore reports = new ReportStore(
                 new JsonlLog(cfg.dataDir().resolve("events.jsonl"), mapper, "event_id"),
-                cfg.confirmAccounts(), cfg.breadcrumbMarker());
+                cfg.confirmAccounts(), cfg.trustedAccounts(), cfg.breadcrumbMarker());
         if (cfg.cleanupContactDays() > 0) {
             new LogCleaner(reports, cfg.cleanupContactDays()).start();
             System.out.println("cleanup: daily, contact-only addresses older than " + cfg.cleanupContactDays() + " days");

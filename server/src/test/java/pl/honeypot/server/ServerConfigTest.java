@@ -52,14 +52,16 @@ class ServerConfigTest {
         assertEquals(8443, c.port());
         assertEquals(Path.of("data"), c.dataDir());
         assertEquals(Set.of("backup_srv"), c.confirmAccounts());
+        assertEquals(Set.of("svc-admin"), c.trustedAccounts());
         assertEquals("kopia_zapasowa.sh", c.breadcrumbMarker());
     }
 
     @Test
     void confirmAccountsAreTrimmedAndEmptyItemsDropped() throws Exception {
         ServerConfig c = ServerConfig.load(props("server.keystore=" + ks() + "\nserver.keystore.password=x\n"
-                + "detection.confirm.accounts= a , ,b ,\ndetection.breadcrumb.marker= m.sh \n"));
+                + "detection.confirm.accounts= a , ,b ,\ndetection.trusted.accounts= admin1 ,\ndetection.breadcrumb.marker= m.sh \n"));
         assertEquals(Set.of("a", "b"), c.confirmAccounts());
+        assertEquals(Set.of("admin1"), c.trustedAccounts());
         assertEquals("m.sh", c.breadcrumbMarker());
     }
 
