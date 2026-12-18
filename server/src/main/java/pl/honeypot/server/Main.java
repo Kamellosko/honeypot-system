@@ -91,8 +91,11 @@ public final class Main {
         });
 
         String version = Main.class.getPackage().getImplementationVersion();
-        Routes.register(app, reports, cfg.port(), version != null ? version : "dev");
+        Routes.register(app, reports, cfg.port(), version != null ? version : "dev", cfg.ingestToken());
 
+        if (!cfg.ingestToken().isEmpty()) {
+            System.out.println("ingest: Authorization token required for POST /events");
+        }
         app.start();
     }
 

@@ -12,9 +12,16 @@ public final class Routes {
     }
 
     public static void register(Javalin app, ReportStore reports, int serverPort, String serverVersion) {
+        register(app, reports, serverPort, serverVersion, "");
+    }
+
+    // ingestToken: when not empty, POST /events and /api/events need "Authorization: Bearer <token>". Reads stay open
+    // (they are only reachable through the loopback guard and the admin's SSH tunnel).
+    public static void register(Javalin app, ReportStore reports, int serverPort, String serverVersion,
+                                String ingestToken) {
         // Agent -> server. The agent posts to /events (hardcoded in port.c), so that path stays;
         // /api/events is the same ingress under the unified /api/* namespace.
-        ReportHandler ingest = new ReportHandler(reports, serverPort);
+        ReportHandler ingest = new ReportHandler(reports, serverPort, ingestToken);
         app.post("/events", ingest);
         app.post("/api/events", ingest);
 

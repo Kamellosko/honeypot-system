@@ -176,11 +176,17 @@ int hp_run(const char *id, const char *ip, unsigned short port) {
 int main(int argc, char **argv) {
   struct hp_options options;
   if (hp_parse_args(argc, argv, &options)) {
-    fprintf(stderr, "usage: sys-auditd [--id AGENT_ID] [--ip DESTINATION_IP] [--port PORT] [--dev]\n");
+    fprintf(stderr, "usage: sys-auditd [--id AGENT_ID] [--ip DESTINATION_IP] [--port PORT] [--token-file /ABSOLUTE/PATH] [--dev]\n");
     return 2;
   }
   umask(0077);
   hp_dev = options.dev;
+  /* Sekret podany, ale zly albo nieczytelny: lepiej nie wystartowac (systemctl status pokaze blad) niz slac raporty,
+     ktore serwer odrzuci i zaparkuje jako .rejected. */
+  if (options.token_file && hp_set_token_file(options.token_file)) {
+    fprintf(stderr, "sys-auditd: cannot use token file %s (needs a regular file, mode 0640 or stricter, one line of 16-256 printable characters)\n", options.token_file);
+    return 1;
+  }
   if (!hp_dev && (!freopen("/dev/null", "w", stdout) || !freopen("/dev/null", "w", stderr))) return 1;
   if (prctl(PR_SET_NAME, "sys-auditd", 0, 0, 0)) return 1;
   if (!hp_dev) {

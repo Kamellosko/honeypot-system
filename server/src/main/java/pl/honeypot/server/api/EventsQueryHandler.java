@@ -7,7 +7,7 @@ import pl.honeypot.server.store.ReportStore;
 
 // GET /api/events - collected reports, newest first.
 // Optional query params: agent_id, source (share|log|network|system) and limit
-// (default 100, capped at 1000).
+// (default 100, capped at 1000). Header X-Scan-Truncated: the search stopped at the newest N records.
 public final class EventsQueryHandler implements Handler {
 
     private static final int DEFAULT_LIMIT = 100;
@@ -38,7 +38,12 @@ public final class EventsQueryHandler implements Handler {
             limit = Math.min(limit, MAX_LIMIT);
         }
 
-        ctx.json(reports.list(agentId, source, limit));
+        ReportStore.Listing found = reports.listScanned(agentId, source, limit);
+        if (found.truncated()) {
+            // Only the newest records were searched; the dashboard says so instead of showing a silent "nothing".
+            ctx.header("X-Scan-Truncated", String.valueOf(ReportStore.LIST_SCAN_MAX));
+        }
+        ctx.json(found.events());
     }
 
     private static String blankToNull(String s) {

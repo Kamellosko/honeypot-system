@@ -76,6 +76,14 @@ if [ -f "$ALERT_FILE" ]; then
 elif [ -f /etc/sysmon/collector.properties ]; then
   ALERT_LINES="$(grep '^alert\.' /etc/sysmon/collector.properties || true)"
 fi
+# Wspolny sekret agenta i kolektora: bez niego kazdy proces z dostepem do portu moglby podrzucac zdarzenia. Plik
+# powstaje raz (root:sysmon 0640); agent czyta go przez --token-file (install-agent-service.sh).
+INGEST_TOKEN=/etc/sysmon/ingest.token
+if [ ! -s "$INGEST_TOKEN" ]; then
+  install -m 640 -o root -g sysmon /dev/null "$INGEST_TOKEN"
+  head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$INGEST_TOKEN"
+fi
+chown root:sysmon "$INGEST_TOKEN"; chmod 640 "$INGEST_TOKEN"
 install -m 640 -o root -g sysmon /dev/null /etc/sysmon/collector.properties
 tee /etc/sysmon/collector.properties >/dev/null <<EOF
 server.bind=127.0.0.1
@@ -86,6 +94,7 @@ data.dir=/var/lib/sysmon
 dashboard.dir=/opt/sysmon/dashboard
 detection.trusted.accounts=$ADMIN_USER
 detection.confirm.accounts=$DECOY_USER
+server.ingest_token_file=$INGEST_TOKEN
 EOF
 if [ -n "$ALERT_LINES" ]; then
   printf '%s\n' "$ALERT_LINES" >> /etc/sysmon/collector.properties

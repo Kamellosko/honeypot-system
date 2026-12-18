@@ -25,12 +25,14 @@ function esc(s) {
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
-async function api(path) {
+// meta (optional) receives header values the caller needs; today only X-Scan-Truncated of /api/events.
+async function api(path, meta) {
   const res = await fetch(API_BASE + path, {
     headers: { "Accept": "application/json" },
     signal: AbortSignal.timeout(3000),
   });
   if (!res.ok) throw new Error("HTTP " + res.status);
+  if (meta) meta.truncated = res.headers.get("X-Scan-Truncated");
   return res.json();
 }
 
@@ -347,11 +349,15 @@ function groupEvents(events) {
   return out;
 }
 
+// How many newest records the server searched when it had to stop early (null = it searched everything it needed).
+let scanTruncated = null;
+
 function renderEvents(events, fetched) {
   const total = fetched.length;
   el("shown-count").textContent = events.length < total
     ? `${events.length} z ${total} pobranych`
     : `${total} zdarzeń`;
+  if (scanTruncated) el("shown-count").textContent += ` · przeszukano tylko ostatnie ${scanTruncated} rekordów, starsze mogą pasować`;
   const folded = groupEvents(events);
   if (folded.length < events.length) el("shown-count").textContent += ` · ${folded.length} wierszy po zgrupowaniu`;
 
@@ -563,13 +569,15 @@ async function refresh() {
   query.set("limit", fetchLimit);
 
   try {
+    const meta = {};
     const [stats, agents, events, attackers] = await Promise.all([
       api("/api/stats"),
       api("/api/agents"),
-      api("/api/events?" + query.toString()),
+      api("/api/events?" + query.toString(), meta),
       api("/api/attackers").catch(() => []),   // older server without the endpoint: no panel data
     ]);
     if (!Array.isArray(agents) || !Array.isArray(events)) throw new Error("niepoprawna odpowiedź serwera");
+    scanTruncated = meta.truncated;
     renderStats(stats);
     renderAgents(agents);
     renderAttackers(Array.isArray(attackers) ? attackers : []);

@@ -72,7 +72,7 @@ void hp_dev_log(const char *fmt, ...) {
 }
 
 int hp_parse_args(int argc, char *const argv[], struct hp_options *options) {
-  const char *id = AGENT_ID, *ip = DEST_IP, *port;
+  const char *id = AGENT_ID, *ip = DEST_IP, *port, *token_file = NULL;
   char default_port[32];
   unsigned seen = 0;
   int dev = 0;
@@ -87,14 +87,15 @@ int hp_parse_args(int argc, char *const argv[], struct hp_options *options) {
       if (!strcmp(argv[i], "--id")) { flag = 1; id = argv[i + 1]; }
       else if (!strcmp(argv[i], "--ip")) { flag = 2; ip = argv[i + 1]; }
       else if (!strcmp(argv[i], "--port")) { flag = 4; port = argv[i + 1]; }
+      else if (!strcmp(argv[i], "--token-file")) { flag = 16; token_file = argv[i + 1]; }
       else return -1;
       i += 2;
     }
     if (seen & flag) return -1;
     seen |= flag;
   }
-  if (hp_validate_args(id, ip, port)) return -1;
-  *options = (struct hp_options){ id, ip, (unsigned short)strtoul(port, NULL, 10), dev };
+  if (hp_validate_args(id, ip, port) || (token_file && *token_file != '/')) return -1;
+  *options = (struct hp_options){ id, ip, (unsigned short)strtoul(port, NULL, 10), dev, token_file };
   return 0;
 }
 

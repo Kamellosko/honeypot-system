@@ -2,9 +2,14 @@
 
 Transport: **HTTPS** (TLS 1.2+), treść JSON. Serwer nasłuchuje
 na `127.0.0.1:8443`; z zewnątrz tylko przez tunel SSH. Agent wysyła **wszystkie** raporty na
-`POST /events` (ten sam odbiornik także jako `POST /api/events`), endpointy `GET /api/...` służą dashboardowi. API **nie ma uwierzytelniania**
-(ochrona: bind na loopbacku i uprawnienia plików); każdy lokalny użytkownik, który zobaczy port,
-może czytać dane i wysyłać raporty.
+`POST /events` (ten sam odbiornik także jako `POST /api/events`), endpointy `GET /api/...` służą dashboardowi.
+**Odczyt nie ma uwierzytelniania** (ochrona: bind na loopbacku, strażnik nft i uprawnienia plików).
+**Zapis (`POST`) wymaga sekretu**, gdy w konfiguracji jest `server.ingest_token_file=<plik>`: agent wysyła nagłówek
+`Authorization: Bearer <sekret>` (opcja `--token-file` agenta), a bez niego serwer odpowiada `401` i nie czyta ciała.
+Sekret (min. 16 znaków, jedna linia, `root:sysmon 0640`) tworzy `install-server-service.sh`, a `install-agent-service.sh`
+dopisuje do agenta `--token-file`. Bez ustawienia `server.ingest_token_file` zapis jest otwarty jak dawniej. Kolejność
+przy ręcznej zmianie: najpierw agent z `--token-file`, potem serwer z sekretem (odrzucony raport `4xx` agent odkłada
+jako `.rejected`).
 
 Agent weryfikuje łańcuch TLS i adres w SAN certyfikatu (nie da się tego wyłączyć). Certyfikat
 tworzy `server/scripts/gen-certs.sh` (SAN domyślnie `IP:127.0.0.1`), a CA musi być w magazynie
@@ -98,7 +103,9 @@ GET /api/events?agent_id=&source=&limit=
 Najnowsze pierwsze; `limit` ≥ 1, domyślnie 100, maksymalnie 1000 (większa wartość jest obcinana do 1000).
 Każdy element to pełny raport z `event_id` i `received_at`. Serwer czyta plik zdarzeń od końca i
 zatrzymuje się po `limit` pasujących raportach albo po przejrzeniu 20 000 najnowszych, więc koszt nie zależy od rozmiaru
-całego pliku. Filtr `agent_id` / `source` szuka więc tylko wśród tych 20 000 najnowszych raportów.
+całego pliku. Filtr `agent_id` / `source` szuka więc tylko wśród tych 20 000 najnowszych raportów. Gdy wyszukiwanie
+przerwano na tym limicie, odpowiedź ma nagłówek `X-Scan-Truncated: 20000`, a dashboard pisze przy liczniku, że starsze
+raporty mogą pasować; pusta lista bez tego nagłówka naprawdę znaczy „brak”.
 
 ## 4. Statystyki (serwer → dashboard)
 

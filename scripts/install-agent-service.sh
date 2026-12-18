@@ -67,11 +67,15 @@ runuser -u "$BUILD_USER" -- make -C "$AGENT_SRC" release HARDEN_CFLAGS="$HARDEN"
 make -C "$AGENT_SRC" install HARDEN_CFLAGS="$HARDEN"
 
 echo ">> Drop-in systemd z adresem serwera"
+# Sekret kolektora (install-server-service.sh) lezy na tej samej maszynie. Agent na innej maszynie: skopiuj plik
+# /etc/sysmon/ingest.token (0640) pod ta sama sciezke przed instalacja.
+TOKEN_ARG=""
+[ -s /etc/sysmon/ingest.token ] && TOKEN_ARG=" --token-file /etc/sysmon/ingest.token"
 install -d -m 0755 /etc/systemd/system/sys-auditd.service.d
 tee /etc/systemd/system/sys-auditd.service.d/override.conf >/dev/null <<EOF
 [Service]
 ExecStart=
-ExecStart=/usr/local/sbin/sys-auditd --id $AGENT_ID --ip $SERVER_IP --port $SERVER_PORT
+ExecStart=/usr/local/sbin/sys-auditd --id $AGENT_ID --ip $SERVER_IP --port $SERVER_PORT$TOKEN_ARG
 # EL10: filtr RestrictSUIDSGID blokuje openat2 (ENOSYS), a agent nie ma fallbacku na openat.
 RestrictSUIDSGID=no
 EOF

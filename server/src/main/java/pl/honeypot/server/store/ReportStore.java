@@ -737,13 +737,24 @@ public final class ReportStore {
 
     // Collected reports, newest first, optionally filtered and capped.
     // A filter that matches nothing would otherwise read the whole file on every dashboard refresh (every 4 s).
-    static final int LIST_SCAN_MAX = 20_000;
+    public static final int LIST_SCAN_MAX = 20_000;
 
     public List<JsonNode> list(String agentId, String source, Integer limit) {
+        return listScanned(agentId, source, limit).events();
+    }
+
+    // Same as list(), and says whether the search stopped at LIST_SCAN_MAX records before finding enough: older
+    // records may match, so an empty or short answer must not be read as "there are none".
+    public record Listing(List<JsonNode> events, boolean truncated) {
+    }
+
+    public Listing listScanned(String agentId, String source, Integer limit) {
         List<JsonNode> out = new ArrayList<>();
         int[] scanned = {0};
+        boolean[] cut = {false};
         log.readNewestFirst(n -> {
             if (++scanned[0] > LIST_SCAN_MAX) {
+                cut[0] = true;
                 return false;
             }
             if (agentId != null && !agentId.equals(text(n, "agent_id"))) {
@@ -755,7 +766,7 @@ public final class ReportStore {
             out.add(n);
             return limit == null || out.size() < limit;
         });
-        return out;
+        return new Listing(out, cut[0]);
     }
 
     // Lock-free: reads the concurrent map and volatile fields, so it never waits on an fsync.

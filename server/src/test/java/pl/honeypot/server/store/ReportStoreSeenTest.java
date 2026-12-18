@@ -62,5 +62,7 @@ class ReportStoreSeenTest {
 
         assertEquals(5, s.list("a1", null, 5).size());
         assertTrue(s.list("old", null, null).isEmpty(), "the oldest record is beyond the scan limit");
+        assertTrue(s.listScanned("old", null, null).truncated(), "and the answer says the search was cut off");
+        assertFalse(s.listScanned("a1", null, 5).truncated(), "enough found before the limit: not cut off");
     }
 }

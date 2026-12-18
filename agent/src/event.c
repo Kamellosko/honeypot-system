@@ -297,7 +297,30 @@ static void parse_smb_audit(struct hp_event *e, const unsigned char *l, size_t n
   p++;
   while (p < l + n && *p == ' ') p++;
   const unsigned char *end = memchr(p, '|', (size_t)(l + n - p));
-  if (end) copy_user(e, p, (size_t)(end - p));
+  if (!end) return;
+  copy_user(e, p, (size_t)(end - p));
+  /* Adres klienta to drugie pole (%I), tuz przed polami, ktore moze wpisac atakujacy (nazwa komputera, sciezka). */
+  const unsigned char *from = end + 1, *to = memchr(from, '|', (size_t)(l + n - from));
+  if (!to) return;
+  struct hp_network_context ctx;
+  hp_extract_ips(from, (size_t)(to - from), &ctx);
+  if (ctx.count) snprintf(e->src_ip, sizeof(e->src_ip), "%s", ctx.ips[0]);
+}
+
+/* Linia "Auth: [...]" Samby: nazwe konta, stacje robocza i "mapped to" wpisuje atakujacy, a kazde z tych pol moze
+   zawierac tekst "remote host [...]". Prawdziwy adres jest wiec wiarygodny tylko wtedy, gdy znacznik wystepuje
+   w linii dokladnie raz. Przy 0 albo 2+ wystapieniach adres zostaje pusty (jak w SSH): lepiej bez zrodla niz zle. */
+static void parse_smb_auth_ip(struct hp_event *e, const unsigned char *l, size_t n) {
+  static const char marker[] = "remote host [";
+  const unsigned char *first = memmem(l, n, marker, sizeof(marker) - 1);
+  if (!first) return;
+  size_t after = (size_t)(l + n - (first + sizeof(marker) - 1));
+  if (memmem(first + sizeof(marker) - 1, after, marker, sizeof(marker) - 1)) return;
+  const unsigned char *close = memchr(first, ']', (size_t)(l + n - first));
+  if (!close) return;
+  struct hp_network_context ctx;
+  hp_extract_ips(first, (size_t)(close - first), &ctx);
+  if (ctx.count) snprintf(e->src_ip, sizeof(e->src_ip), "%s", ctx.ips[0]);
 }
 
 /* Ostatnie " from " w linii sshd: tam sshd dopisuje adres klienta, wiec nazwa uzytkownika podana przez
@@ -426,9 +449,8 @@ void hp_event_from_log(struct hp_event *e, const char *source, const char *opera
     parse_from(e, line, len);
     return;
   }
-  struct hp_network_context ctx;
-  hp_extract_ips(line, len, &ctx);
-  if (ctx.count) snprintf(e->src_ip, sizeof(e->src_ip), "%s", ctx.ips[0]);
+  if (!strcmp(cls, "samba_audit")) return;   /* adres wzieto z pola %I w parse_smb_audit */
+  parse_smb_auth_ip(e, line, len);
 }
 
 void hp_event_scan(struct hp_event *e, const struct hp_scan_hit *hit) {

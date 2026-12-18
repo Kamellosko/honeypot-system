@@ -89,4 +89,18 @@ class ServerConfigTest {
             assertTrue(e.getMessage().contains("cleanup.contact_days"), e.getMessage());
         }
     }
+
+    @Test
+    void ingestTokenIsReadFromItsFileAndRefusedWhenWeak() throws Exception {
+        String k = ks();
+        assertEquals("", ServerConfig.load(props("server.keystore=" + k + "\nserver.keystore.password=x\n")).ingestToken());
+        Path tf = Files.writeString(dir.resolve("t"), "0123456789abcdef0123\n");
+        assertEquals("0123456789abcdef0123", ServerConfig.load(props(
+                "server.keystore=" + k + "\nserver.keystore.password=x\nserver.ingest_token_file=" + tf + "\n")).ingestToken());
+        Path weak = Files.writeString(dir.resolve("w"), "short\n");
+        assertThrows(IOException.class, () -> ServerConfig.load(props(
+                "server.keystore=" + k + "\nserver.keystore.password=x\nserver.ingest_token_file=" + weak + "\n")));
+        assertThrows(IOException.class, () -> ServerConfig.load(props(
+                "server.keystore=" + k + "\nserver.keystore.password=x\nserver.ingest_token_file=" + dir.resolve("missing") + "\n")));
+    }
 }

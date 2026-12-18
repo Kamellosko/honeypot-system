@@ -25,6 +25,7 @@ struct hp_options {
   const char *ip;
   unsigned short port;
   int dev;
+  const char *token_file;   /* NULL = no secret: the server must not require one */
 };
 extern int hp_dev;
 void hp_dev_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));

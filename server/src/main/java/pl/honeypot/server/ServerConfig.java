@@ -26,7 +26,8 @@ public record ServerConfig(
         Set<String> trustedAccounts,
         String breadcrumbMarker,
         AlertConfig alert,
-        int cleanupContactDays) {
+        int cleanupContactDays,
+        String ingestToken) {   // "" = agents need no secret
 
     public static ServerConfig load(Path file) throws IOException {
         Properties p = new Properties();
@@ -54,6 +55,20 @@ public record ServerConfig(
         String marker = p.getProperty("detection.breadcrumb.marker", "kopia_zapasowa.sh").trim();
 
         int cleanupDays = wholeNumber(p, "cleanup.contact_days", "7");   // 0 turns cleanup off
+        // Optional shared secret for POST /events: a file with one line. Set but unreadable or empty is an error,
+        // never a silent "no check".
+        String ingestToken = "";
+        String tokenFile = p.getProperty("server.ingest_token_file", "").trim();
+        if (!tokenFile.isEmpty()) {
+            try {
+                ingestToken = Files.readString(Path.of(tokenFile)).trim();
+            } catch (IOException e) {
+                throw new IOException("server.ingest_token_file " + tokenFile + " cannot be read: " + e.getMessage());
+            }
+            if (ingestToken.length() < 16) {
+                throw new IOException("server.ingest_token_file " + tokenFile + " must hold a secret of 16+ characters");
+            }
+        }
 
         return new ServerConfig(
                 p.getProperty("server.bind", "127.0.0.1"),
@@ -66,7 +81,8 @@ public record ServerConfig(
                 trustedAccounts,
                 marker,
                 AlertConfig.from(p),
-                cleanupDays);
+                cleanupDays,
+                ingestToken);
     }
 
     private static Set<String> list(String csv) {

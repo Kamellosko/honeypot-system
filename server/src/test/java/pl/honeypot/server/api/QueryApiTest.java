@@ -167,4 +167,51 @@ class QueryApiTest {
                     .POST(HttpRequest.BodyPublishers.ofString(body))).statusCode(), path);
         }
     }
+
+    @Test
+    void searchThatStoppedEarlyIsMarkedWithAHeader() throws Exception {
+        Path dir = Files.createTempDirectory("hp-trunc");
+        StringBuilder log = new StringBuilder();
+        for (int i = 1; i <= ReportStore.LIST_SCAN_MAX + 5; i++) {
+            log.append("{\"event_id\":").append(i).append(",\"received_at\":\"2026-11-20T10:00:00Z\",\"schema_version\":2,\"report_id\":\"")
+                    .append(String.format("%064x", i)).append("\",\"agent_id\":\"").append(i == 1 ? "old" : "a1").append("\",\"source\":\"log\"}\n");
+        }
+        Files.writeString(dir.resolve("e.jsonl"), log);
+        ReportStore store = new ReportStore(new JsonlLog(dir.resolve("e.jsonl"), mapper, "event_id"), Set.of(), Set.of("svc-admin"), "");
+        app.stop();
+        app = Javalin.create().get("/api/events", new EventsQueryHandler(store)).start(0);
+
+        HttpResponse<String> none = get("/api/events?agent_id=old");
+        assertEquals("[]", none.body().trim());
+        assertEquals(String.valueOf(ReportStore.LIST_SCAN_MAX), none.headers().firstValue("X-Scan-Truncated").orElse(null),
+                "an empty answer that came from a cut-off search says so");
+        assertTrue(get("/api/events?agent_id=a1&limit=5").headers().firstValue("X-Scan-Truncated").isEmpty(),
+                "enough records were found before the limit, nothing is cut");
+    }
+
+    @Test
+    void ingestNeedsTheTokenWhenOneIsSet() throws Exception {
+        Path dir = Files.createTempDirectory("hp-token");
+        ReportStore store = new ReportStore(new JsonlLog(dir.resolve("e.jsonl"), mapper, "event_id"), Set.of(), Set.of("svc-admin"), "");
+        app.stop();
+        app = Javalin.create();
+        Routes.register(app, store, 8443, "9.9.9", "s3cret-s3cret-s3cret");
+        app.start(0);
+        String body = "{\"schema_version\":2,\"report_id\":\"" + String.format("%064x", ++counter)
+                + "\",\"agent_id\":\"a1\",\"source\":\"log\",\"operation\":\"append\",\"event\":{\"category\":\"system\",\"type\":\"log.entry\",\"severity\":\"info\",\"outcome\":\"unknown\"}}";
+        for (String path : new String[] {"/events", "/api/events"}) {
+            HttpRequest.Builder b = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + app.port() + path))
+                    .header("Content-Type", "application/json");
+            assertEquals(401, http(b.copy().POST(HttpRequest.BodyPublishers.ofString(body))).statusCode(), path + " without a token");
+            assertEquals(401, http(b.copy().header("Authorization", "Bearer wrong")
+                    .POST(HttpRequest.BodyPublishers.ofString(body))).statusCode(), path + " wrong token");
+            assertEquals(401, http(b.copy().header("Authorization", "s3cret-s3cret-s3cret")
+                    .POST(HttpRequest.BodyPublishers.ofString(body))).statusCode(), path + " token without the Bearer word");
+        }
+        assertEquals("[]", get("/api/events").body().trim(), "nothing was stored by the refused calls");
+        assertEquals(201, http(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + app.port() + "/events"))
+                .header("Content-Type", "application/json").header("Authorization", "Bearer s3cret-s3cret-s3cret")
+                .POST(HttpRequest.BodyPublishers.ofString(body))).statusCode());
+        assertEquals(200, get("/api/stats").statusCode(), "reads stay open");
+    }
 }

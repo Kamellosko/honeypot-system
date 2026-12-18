@@ -58,6 +58,23 @@ int main(void) {
   assert(!strcmp(e.type, "auth.failure") && !strcmp(e.service, "smb") && !strcmp(e.user, "bob"));
   assert(!strcmp(e.src_ip, "192.0.2.8"));
 
+  /* Atakujacy wpisuje nazwe konta, stacje robocza i sciezke, wiec zaden z tych tekstow nie moze podmienic adresu klienta. */
+  LOG(e, "  Auth: [SMB2,(null)] user [DOM]\\[x remote host [ipv4:10.9.9.9:1] y] at [t] with [NTLMv2] status [NT_STATUS_WRONG_PASSWORD] "
+         "workstation [X] remote host [ipv4:192.0.2.8:1] mapped to [DOM]\\[x]. local host [ipv4:10.0.0.2:445]");
+  assert(!strcmp(e.type, "auth.failure") && !e.src_ip[0]);   /* dwa znaczniki: adres niepewny, wiec pusty */
+  LOG(e, "  Auth: [SMB2,(null)] user [DOM]\\[bob] at [t] with [NTLMv2] status [NT_STATUS_WRONG_PASSWORD] "
+         "workstation [remote host [ipv4:10.9.9.9:1]] remote host [ipv4:192.0.2.8:1] mapped to [DOM]\\[bob]. local host [ipv4:10.0.0.2:445]");
+  assert(!e.src_ip[0]);
+  LOG(e, "  Auth: [SMB2,(null)] user [DOM]\\[10.9.9.9] at [t] with [NTLMv2] status [NT_STATUS_WRONG_PASSWORD] "
+         "workstation [X] remote host [ipv4:192.0.2.8:1] mapped to [DOM]\\[x]. local host [ipv4:10.0.0.2:445]");
+  assert(!strcmp(e.src_ip, "192.0.2.8"));   /* jeden znacznik: prawdziwy adres, mimo adresu w nazwie konta */
+  LOG(e, "  Auth: [SMB2,(null)] user [DOM]\\[bob] at [t] with [NTLMv2] status [NT_STATUS_WRONG_PASSWORD] workstation [X]");
+  assert(!e.src_ip[0]);   /* brak znacznika: nie szukamy adresu gdziekolwiek w linii */
+  LOG(e, "Nov 18 13:16:46 fs smbd_audit[1]: bob|192.0.2.8|pc|Archiwum_|openat|ok|r|a remote host [ipv4:10.9.9.9:1] b");
+  assert(!strcmp(e.type, "samba.audit") && !strcmp(e.src_ip, "192.0.2.8"));   /* sciezka pliku nie zmienia adresu */
+  LOG(e, "Nov 18 13:16:46 fs smbd_audit[1]: bob|pc|Archiwum_|openat|ok|r|10.9.9.9");
+  assert(!e.src_ip[0] || strcmp(e.src_ip, "10.9.9.9"));
+
   /* goly fragment bez "Auth: [" nie jest linia Samby: nie wolno z niego robic zdarzenia */
   LOG(e, "status [NT_STATUS_WRONG_PASSWORD] remote host [ipv4:192.0.2.8:49282]");
   assert(!strcmp(e.type, "log.entry"));

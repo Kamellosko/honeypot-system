@@ -37,6 +37,27 @@ static int rejection_reported;
 static CURL *shared_curl;
 static struct curl_slist *shared_headers;
 
+#define TOKEN_MIN 16
+#define TOKEN_MAX 256
+static char auth_header[sizeof("Authorization: Bearer ") + TOKEN_MAX];   /* pusty = bez sekretu */
+
+int hp_set_token_file(const char *path) {
+  char token[TOKEN_MAX + 2];
+  int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+  if (fd < 0) return -1;
+  struct stat st;
+  ssize_t n = -1;
+  if (!fstat(fd, &st) && S_ISREG(st.st_mode) && !(st.st_mode & 027)) n = read(fd, token, sizeof(token) - 1);
+  close(fd);
+  if (n < 0) { explicit_bzero(token, sizeof(token)); return -1; }
+  while (n > 0 && (token[n - 1] == '\n' || token[n - 1] == '\r')) n--;
+  int ok = n >= TOKEN_MIN && n <= TOKEN_MAX;
+  for (ssize_t i = 0; ok && i < n; i++) ok = (unsigned char)token[i] > 0x20 && (unsigned char)token[i] < 0x7f;
+  if (ok) snprintf(auth_header, sizeof(auth_header), "Authorization: Bearer %.*s", (int)n, token);
+  explicit_bzero(token, sizeof(token));
+  return ok ? 0 : -1;
+}
+
 static void drop_shared_handle(void) {
   if (shared_curl) curl_easy_cleanup(shared_curl);
   curl_slist_free_all(shared_headers);
@@ -47,6 +68,7 @@ static void drop_shared_handle(void) {
 static int init_shared_handle(void) {
   shared_curl = curl_easy_init();
   shared_headers = curl_slist_append(NULL, "Content-Type: application/json");
+  if (shared_headers && *auth_header) shared_headers = curl_slist_append(shared_headers, auth_header);
   if (!shared_curl || !shared_headers ||
       curl_easy_setopt(shared_curl, CURLOPT_POST, 1L) != CURLE_OK ||
       curl_easy_setopt(shared_curl, CURLOPT_READFUNCTION, read_report) != CURLE_OK ||

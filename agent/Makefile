@@ -16,7 +16,7 @@ INCLUDES = -Iinclude -Ithird_party/cJSON
 LDLIBS += -lcurl -lcrypto -ltdb -lpthread -lm
 SOURCES = src/main.c src/event.c src/config.c src/monitor.c src/snapshot.c src/protocol.c src/port.c src/heartbeat.c src/network.c src/arp.c src/connections.c src/diff.c src/io.c src/scan.c
 TEST_COMMON = src/snapshot.c src/protocol.c
-TESTS = version scan monitor_scan event config snapshot binary monitor root_rebind rename_overwrite log protocol transport heartbeat network connections diff io
+TESTS = version scan monitor_scan event config snapshot binary monitor root_rebind rename_overwrite log protocol transport heartbeat network connections diff io token
 
 .PHONY: all check clean install release check-release install-release
 all: build/honeypot
@@ -96,6 +96,7 @@ check: $(addprefix build/,$(addsuffix _test,$(TESTS))) build/honeypot build/http
 	@build/honeypot --id x --ip 127.0.0.1 --port 443 --extra z >/dev/null 2>&1; test $$? -eq 2
 	@build/honeypot --dev --dev >/dev/null 2>&1; test $$? -eq 2
 	@build/honeypot --dev --ip >/dev/null 2>&1; test $$? -eq 2
+	@build/honeypot --token-file relative/path >/dev/null 2>&1; test $$? -eq 2
 
 clean:
 	rm -rf build

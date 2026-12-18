@@ -6,6 +6,7 @@ import io.javalin.http.BadRequestResponse;
 import io.javalin.http.Context;
 import io.javalin.http.Handler;
 import io.javalin.http.HttpStatus;
+import io.javalin.http.UnauthorizedResponse;
 import java.util.Map;
 import java.util.regex.Pattern;
 import pl.honeypot.server.store.ReportStore;
@@ -27,14 +28,30 @@ public final class ReportHandler implements Handler {
 
     private final ReportStore reports;
     private final int serverPort;
+    private final byte[] token;   // empty = no check
 
     public ReportHandler(ReportStore reports, int serverPort) {
+        this(reports, serverPort, "");
+    }
+
+    // token: shared secret the agent sends as "Authorization: Bearer <token>". Empty turns the check off.
+    public ReportHandler(ReportStore reports, int serverPort, String token) {
         this.reports = reports;
         this.serverPort = serverPort;
+        this.token = token.getBytes(java.nio.charset.StandardCharsets.UTF_8);
     }
 
     @Override
     public void handle(Context ctx) {
+        // Before the body is read: a caller without the secret must not make us parse 64 MiB.
+        if (token.length > 0) {
+            String given = ctx.header("Authorization");
+            byte[] want = ("Bearer " + new String(token, java.nio.charset.StandardCharsets.UTF_8))
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            if (given == null || !java.security.MessageDigest.isEqual(given.getBytes(java.nio.charset.StandardCharsets.UTF_8), want)) {
+                throw new UnauthorizedResponse("bad or missing token");
+            }
+        }
         JsonNode body = read(ctx);
 
         if (!body.isObject()) {

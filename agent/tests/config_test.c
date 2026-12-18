@@ -24,6 +24,13 @@ int main(void) {
   char *duplicate[] = { "agent", "--id", "a", "--id", "b", NULL };
   assert(hp_parse_args(5, duplicate, &options) != 0);
   assert(hp_parse_args(2, partial, &options) != 0);
+  char *with_token[] = { "agent", "--token-file", "/etc/sysmon/ingest.token", NULL };
+  assert(hp_parse_args(3, with_token, &options) == 0 && !strcmp(options.token_file, "/etc/sysmon/ingest.token"));
+  assert(hp_parse_args(1, defaults, &options) == 0 && options.token_file == NULL);
+  char *relative_token[] = { "agent", "--token-file", "token", NULL };
+  assert(hp_parse_args(3, relative_token, &options) != 0);   /* sciezka wzgledna zalezy od katalogu startu */
+  char *twice_token[] = { "agent", "--token-file", "/a", "--token-file", "/b", NULL };
+  assert(hp_parse_args(5, twice_token, &options) != 0);
   char *unknown[] = { "agent", "--other", "x", NULL };
   assert(hp_parse_args(3, unknown, &options) != 0);
   char *dev_only[] = { "agent", "--dev", NULL };
