@@ -54,12 +54,6 @@ class ReportStoreHeartbeatTest {
     }
 
     @Test
-    void heartbeatWithoutEventBlockIsAlsoNoise() throws Exception {
-        assertTrue(store.insert(report(id(), "a1", "heartbeat", null)).ignored());
-        assertFalse(Files.exists(file) && Files.size(file) > 0);
-    }
-
-    @Test
     void gapsAreStillStored() throws Exception {
         for (String type : new String[] {"system.observation_gap", "system.source_unavailable"}) {
             InsertResult r = store.insert(report(id(), "a1", "observation_gap", type));

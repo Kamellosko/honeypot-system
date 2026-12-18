@@ -146,8 +146,8 @@ class ReportStoreCleanupTest {
         write(List.of(line(1, days(10), "old", "append", ",\"path\":\"/x\""),
                 line(2, days(10), "old", "heartbeat", HEARTBEAT)));   // something to remove, so the state is rebuilt
         ReportStore s = open();
-        String hb = "{\"schema_version\":1,\"report_id\":\"" + String.format("%064x", 99)
-                + "\",\"agent_id\":\"hbonly\",\"source\":\"system\",\"operation\":\"heartbeat\"}";
+        String hb = "{\"schema_version\":2,\"report_id\":\"" + String.format("%064x", 99)
+                + "\",\"agent_id\":\"hbonly\",\"source\":\"system\",\"operation\":\"heartbeat\"" + HEARTBEAT + "}";
         assertTrue(s.insert(M.readTree(hb)).ignored());
         assertEquals(1, s.cleanup(WEEK).removed());
         var byId = new java.util.HashMap<String, ReportStore.AgentView>();

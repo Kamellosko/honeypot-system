@@ -69,9 +69,9 @@ make check-release CPPFLAGS='-DAGENT_ID=\"agent-01\" -DDEST_IP=\"192.0.2.10\" -D
 
 Wszystkie kolejne wywołania `make` dla tej wersji wykonuj z takimi samymi `CPPFLAGS`; po zmianie wartości wykonaj `make clean`.
 
-Aktualna implementacja heartbeat dodaje ±15% do bazowego interwału. To faktyczne zachowanie kodu przekazanego w pakiecie.
+Aktualna implementacja heartbeat dodaje ±15% do bazowego interwału.
 
-Odbiornik musi obsłużyć `POST https://IP:PORT/events`, JSON schema_version 1 i odpowiedzieć końcowym kodem HTTP 2xx dopiero po przyjęciu raportu. Certyfikat musi mieć zaufany łańcuch i adres IP odbiornika w SAN. Weryfikacja TLS pozostaje włączona. Odbiornik nie jest częścią projektu. Domyślny cel to loopback; bez lokalnego odbiornika raporty pozostają w kolejce.
+Odbiornik musi obsłużyć `POST https://IP:PORT/events`, JSON schema_version 2 i odpowiedzieć końcowym kodem HTTP 2xx dopiero po przyjęciu raportu. Odbiornikiem jest kolektor z `server/`. Certyfikat musi mieć zaufany łańcuch i adres IP odbiornika w SAN. Weryfikacja TLS pozostaje włączona. Domyślny cel to loopback; bez lokalnego odbiornika raporty pozostają w kolejce.
 
 Deduplicuj raporty po `report_id`; transmisja może być ponawiana. Raporty zawierają treści plików i logów — zabezpiecz odbiornik i jego magazyn danych.
 

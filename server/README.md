@@ -55,7 +55,7 @@ nie ma uwierzytelniania, więc nie rób tego poza odizolowaną siecią.
 
 Pełny opis: [`docs/api.md`](docs/api.md). Skrót:
 
-- `POST /events` (także `POST /api/events`): agent wysyła tu każdy raport (`schema_version` 1),
+- `POST /events` (także `POST /api/events`): agent wysyła tu każdy raport (`schema_version` 2 z blokiem `event`),
 - `GET /api/agents`: agenci i stan online,
 - `GET /api/events?agent_id=&source=&limit=`: zdarzenia, najnowsze pierwsze (domyślnie 100, maks. 1000),
 - `GET /api/stats`: liczniki zbiorcze,

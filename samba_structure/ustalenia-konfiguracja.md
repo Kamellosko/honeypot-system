@@ -1,6 +1,6 @@
 # Ustalenia — konfiguracja honeypota (SSH + Samba), Dział Finansów
 
-Pełny zapis decyzji z przeglądu `konfiguracja_honeypota.md` punkt po punkcie.
+Decyzje dotyczące persony „Dział Finansów”, punkt po punkcie (wcześniejszy plan jest w historii git).
 Realizacja: `honeypot.conf` (wartości) + `setup-honeypot.sh` (skrypt).
 
 ## Struktura

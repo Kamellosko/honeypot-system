@@ -569,7 +569,7 @@ Kompilator na wabiku jest drobnym śladem; stąd zalecenie osobnej maszyny buduj
 | Skrypt „zawisł" w kroku SELinux | to normalne (1-3 min), nie przerywaj |
 | Nowy kod nie działa po instalatorze | starsze instalatory używały `enable --now`, które nie restartuje działającej usługi; obecne restartują |
 | `make: Brak dostępu` w `agent/build` | katalog zrobił root; instalator przejmuje go przez `chown`, ręcznie: `sudo chown -R $USER: agent/build` |
-| Dashboard pusty lub stare adresy | Ctrl+F5; API jest pod `/api/*` (bez `v1`); sprawdź `sudo curl ... /api/stats` na Almie (zwykłe konto dostaje odmowę, to działanie strażnika portu) |
+| Dashboard pusty lub stare adresy | Ctrl+F5; API jest pod `/api/*`; sprawdź `sudo curl ... /api/stats` na Almie (zwykłe konto dostaje odmowę, to działanie strażnika portu) |
 | `ip a` pokazuje `10.0.2.15` | karta NAT; odłącz Adapter 1 w VirtualBoxie |
 | `last` pokazuje dziwne wpisy | aktualny skrypt zasiewa poprawny `wtmp`; w starszych użyj poprawionej wersji |
 | Alarmy e-mail nie przychodzą | najpierw `sudo ./scripts/doctor.sh` (sprawdza `alert.enabled` i osiągalność SMTP). Najczęściej: brak `server/alert.properties` przy instalacji (alarmy są wtedy po cichu wyłączone), `setup-mail-host.sh` uruchomiony bez `HP_IP=<IP_ALMY>` (poczta od Almy jest odrzucana) albo zapora hosta blokuje port 25 |

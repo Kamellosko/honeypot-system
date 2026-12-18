@@ -17,7 +17,7 @@ cat > "$TMP/bin/curl" <<'STUB'
 #!/bin/sh
 for a in "$@"; do url=$a; done
 case "$url" in
-  */api/version) echo '{"server_version":"0.4.2","schema_versions":[1,2]}' ;;
+  */api/version) echo '{"server_version":"0.4.2","schema_versions":[2]}' ;;
   */api/agents) echo '[{"agent_id":"fs-test","status":"online","total_reports":5}]' ;;
   */api/events*) echo '[{"agent_version":"0.4.1","agent_id":"fs-test"}]' ;;
   *) exit 7 ;;

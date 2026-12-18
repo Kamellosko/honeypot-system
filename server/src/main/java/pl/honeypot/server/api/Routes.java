@@ -25,6 +25,6 @@ public final class Routes {
         // Remote IPs seen in connections and failed logins, graded by behaviour (contact / suspicious / fast_enum / ...).
         app.get("/api/attackers", ctx -> ctx.json(reports.attackers()));
         // Server build version and the report schema versions it accepts.
-        app.get("/api/version", ctx -> ctx.json(Map.of("server_version", serverVersion, "schema_versions", List.of(1, 2))));
+        app.get("/api/version", ctx -> ctx.json(Map.of("server_version", serverVersion, "schema_versions", List.of(2))));
     }
 }

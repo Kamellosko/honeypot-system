@@ -490,13 +490,7 @@ void hp_event_write(FILE *out, const struct hp_event *e) {
   if (*e->user) { fputs("{\"name\":", out); str_or_null(out, e->user); fputc('}', out); } else fputs("null", out);
   fputs(",\"credential\":", out);
   if (!e->has_password) fputs("null", out);
-  else if (hp_valid_utf8(e->password, e->password_len)) {
-    fputs("{\"password\":", out); hp_json_string(out, e->password, e->password_len); fputc('}', out);
-  } else {
-    fputs("{\"password\":null,\"password_base64\":", out);
-    hp_json_base64(out, e->password, e->password_len);
-    fputc('}', out);
-  }
+  else { fputc('{', out); hp_json_text(out, "password", e->password, e->password_len); fputc('}', out); }
   fputs(",\"detail\":", out);
   if (e->scan_ports > 0) {
     fprintf(out, "{\"ports\":%d,\"scan\":", e->scan_ports);

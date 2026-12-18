@@ -19,7 +19,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.regex.Pattern;
 
 // Reports pushed by agents over POST /events, appended to data/events.jsonl.
 //
@@ -123,7 +122,6 @@ public final class ReportStore {
             @JsonProperty("total_agents") int totalAgents,
             @JsonProperty("online_agents") int onlineAgents,
             @JsonProperty("by_source") Map<String, Long> bySource,
-            @JsonProperty("by_classification") Map<String, Long> byClassification,
             @JsonProperty("by_operation") Map<String, Long> byOperation,
             @JsonProperty("by_event_type") Map<String, Long> byEventType,
             // "type/service" (e.g. "auth.failure/ssh"), or just the type when the event has no service.
@@ -157,14 +155,6 @@ public final class ReportStore {
             @JsonProperty("stages") Map<String, String> stages) {
     }
 
-    // Successful SSH login line; a login to one of confirmAccounts means the attacker used the breadcrumb password.
-    // Anchored to the start of a line and to the syslog header ("Nov 20 17:03:58 host sshd[1]: "): the user name in
-    // "Invalid user ..." / "Failed password for ..." lines is typed by the attacker and could carry a whole fake
-    // "Accepted password for backup_srv from <someone else's IP>", but it always stands after the real header.
-    private static final Pattern SSH_ACCEPTED = Pattern.compile(
-            "^(?:\\S+\\s+){1,4}sshd(?:-session)?\\[\\d+\\]:\\s+Accepted (?:password|publickey) for (\\S+) from "
-                    + "(\\d{1,3}(?:\\.\\d{1,3}){3})", Pattern.MULTILINE);
-
     // Event types the agent knows today (schema v2 catalog). Others are still stored, just counted separately.
     public static final Set<String> KNOWN_EVENT_TYPES = Set.of("file.change", "net.connection", "auth.failure",
             "auth.success", "samba.audit", "system.heartbeat", "system.source_unavailable",
@@ -194,7 +184,6 @@ public final class ReportStore {
     });
     private final Map<String, AgentState> agents = new ConcurrentHashMap<>();
     private final Map<String, Long> bySource = new ConcurrentHashMap<>();
-    private final Map<String, Long> byClassification = new ConcurrentHashMap<>();
     private final Map<String, Long> byOperation = new ConcurrentHashMap<>();
     private final Map<String, Long> byEventType = new ConcurrentHashMap<>();
     private final Map<String, Long> byEventKind = new ConcurrentHashMap<>();
@@ -298,7 +287,6 @@ public final class ReportStore {
     private void resetCounters() {
         seen.clear();
         bySource.clear();
-        byClassification.clear();
         byOperation.clear();
         byEventType.clear();
         byEventKind.clear();
@@ -344,7 +332,6 @@ public final class ReportStore {
         bump(byOperation, capKey(byOperation, text(n, "operation")));
         JsonNode analysis = n.get("analysis");
         String classification = analysis != null ? text(analysis, "classification") : null;
-        bump(byClassification, capKey(byClassification, classification));
 
         JsonNode event = n.get("event");
         String eventType = event != null ? text(event, "type") : null;
@@ -362,94 +349,55 @@ public final class ReportStore {
         final Instant at = parsed != null ? parsed : Instant.now();
         String operation = text(n, "operation");
 
-        // A port scan the agent already counted over its own window: mark the source, do not recount packets.
-        if ("net.scan".equals(eventType)) {
-            JsonNode src = event.get("src");
-            String ip = src != null ? text(src, "ip") : null;
-            if (ip != null) {
-                markScanner(ip, at);
-            }
+        // Source address and account parsed by the agent (sshd: client after the last " from "; Samba: "remote host"
+        // or the %I field), so names the attacker typed never stand in for the address.
+        String srcIp = event != null ? text(event.path("src"), "ip") : null;
+        String user = event != null ? text(event.path("user"), "name") : null;
+
+        // Inbound TCP connection (peer = the remote client); its local port counts towards a port scan.
+        JsonNode conn = n.path("connection");
+        if (conn.path("peer").isObject()) {
+            JsonNode lp = conn.path("local_port");
+            recordAttacker(text(conn.path("peer"), "ip"), text(conn.path("peer"), "mac"), at, false,
+                    lp.canConvertToInt() ? lp.asInt() : null, operation);
         }
 
-        // Attacker from an observed inbound TCP connection (peer = the remote client).
-        JsonNode conn = n.get("connection");
-        if (conn != null) {
-            JsonNode peer = conn.get("peer");
-            if (peer != null) {
-                JsonNode lp = conn.get("local_port");
-                Integer port = lp != null && lp.canConvertToInt() ? lp.asInt() : null;
-                recordAttacker(text(peer, "ip"), text(peer, "mac"), at, false, port, operation);
-            }
-        }
-        // Probe or a guess at a non-existent account: suspicious, but not a failed password (that line comes separately).
-        if ("net.probe".equals(eventType) || "auth.invalid_user".equals(eventType)) {
-            JsonNode src = event.get("src");
-            String ip = src != null ? text(src, "ip") : null;
-            if (ip != null) {
-                flagSuspect(ip, at, operation, "net.probe".equals(eventType));
-            }
-        }
-
-        // Quiet reconnaissance: a ping is only a contact, the other two make the source suspicious.
-        if ("net.ping".equals(eventType) || "net.nbns_query".equals(eventType) || "auth.anonymous".equals(eventType)) {
-            JsonNode src = event.get("src");
-            String ip = src != null ? text(src, "ip") : null;
-            if (ip != null) {
-                recordRecon(ip, at, operation, eventType);
-            }
-        }
-
-        // Attacker from a failed login (SSH and SMB both land here as authentication_failure);
-        // a Samba access denial (auth.denied) counts the same.
-        // Only the first address counts: the agent puts the real client ("remote host [..]" in Samba,
-        // "from IP" in sshd) first, while later ones are this server ("local host [..]") or made-up
-        // addresses the attacker typed into the user name.
-        if ("authentication_failure".equals(classification) || "auth.denied".equals(eventType)) {
-            // v2 reports carry the parsed source address; v1 falls back to the text-derived endpoint.
-            JsonNode src = event != null ? event.get("src") : null;
-            String ip = src != null ? text(src, "ip") : null;
-            if (ip == null) {
-                ip = firstEndpoint(n);
-            }
-            if (ip != null) {
-                recordAttacker(ip, null, at, true, null, operation);
-            }
-        }
-
-        // A login attempt on a decoy account means the attacker already found the breadcrumb.
-        if (eventType != null && AUTH_TYPES.contains(eventType)) {   // Set.of rejects contains(null)
-            JsonNode user = event.get("user");
-            String name = user != null ? text(user, "name") : null;
-            JsonNode src = event.get("src");
-            String ip = src != null ? text(src, "ip") : null;
-            AttackerState s = name != null && ip != null ? attacker(ip, at) : null;
-            if (s != null) {
-                if (s.lastSeen == null || !at.isBefore(s.lastSeen)) {
-                    s.lastSeen = at;
-                    s.lastOperation = operation;
+        if (srcIp != null && eventType != null) {
+            switch (eventType) {
+                // The agent already counted the scan over its own window: mark the source, do not recount packets.
+                case "net.scan" -> markScanner(srcIp, at);
+                // Probe or a guess at a non-existent account: suspicious, not a failed password (that line comes separately).
+                case "net.probe", "auth.invalid_user" -> flagSuspect(srcIp, at, operation, "net.probe".equals(eventType));
+                // Quiet reconnaissance: a ping is only a contact, the other two make the source suspicious.
+                case "net.ping", "net.nbns_query", "auth.anonymous" -> recordRecon(srcIp, at, operation, eventType);
+                // Failed login (SSH or SMB) or a Samba access denial.
+                case "auth.failure", "auth.denied" -> recordAttacker(srcIp, null, at, true, null, operation);
+                // Successful login to a decoy account: the attacker used the breadcrumb password.
+                case "auth.success" -> {
+                    if (user != null && confirmAccounts.contains(user)) {
+                        markAttacker(srcIp, at, true, false);
+                    }
                 }
+                // Only a Samba audit line says a file was opened; an SSH user name or any other text may contain the marker.
+                case "samba.audit" -> {
+                    String content = text(n, "content");
+                    if (!breadcrumbMarker.isEmpty() && content != null && content.contains(breadcrumbMarker)) {
+                        markAttacker(srcIp, at, false, true);
+                    }
+                }
+                default -> {
+                }
+            }
+            // Any login attempt names an account: counts towards spraying, and a decoy account means the breadcrumb was found.
+            AttackerState s = user != null && AUTH_TYPES.contains(eventType) ? attacker(srcIp, at) : null;
+            if (s != null) {
+                seenAt(s, at, operation);
                 reach(s, Stage.LOGIN, at);
-                recordAccount(s, name, at);
-                if (confirmAccounts.contains(name)) {
+                recordAccount(s, user, at);
+                if (confirmAccounts.contains(user)) {
                     s.decoyAttempt = true;
                     reach(s, Stage.BAIT, at);
                 }
-            }
-        }
-
-        // Confirmed login / breadcrumb read parsed from raw log content.
-        String content = text(n, "content");
-        if (content != null) {
-            var m = SSH_ACCEPTED.matcher(content);
-            while (m.find()) {
-                if (confirmAccounts.contains(m.group(1))) {
-                    markAttacker(m.group(2), at, true, false);
-                }
-            }
-            // Only a Samba audit line says a file was opened; an SSH user name or any other text may contain the marker.
-            boolean sambaAudit = "samba_audit".equals(classification) || "samba.audit".equals(eventType);
-            if (sambaAudit && !breadcrumbMarker.isEmpty() && content.contains(breadcrumbMarker)) {
-                markAttacker(firstEndpoint(n), at, false, true);
             }
         }
 
@@ -484,17 +432,8 @@ public final class ReportStore {
         a.totalReports++;
     }
 
-    // system.heartbeat, or for a v1 report without an event block, operation "heartbeat".
     static boolean isHeartbeat(JsonNode report) {
-        JsonNode event = report.get("event");
-        return event != null ? "system.heartbeat".equals(text(event, "type")) : "heartbeat".equals(text(report, "operation"));
-    }
-
-    // IP of network_context.endpoints[0], or null.
-    private static String firstEndpoint(JsonNode n) {
-        JsonNode nc = n.get("network_context");
-        JsonNode eps = nc != null ? nc.get("endpoints") : null;
-        return eps != null && eps.isArray() && eps.size() > 0 ? text(eps.get(0), "ip") : null;
+        return "system.heartbeat".equals(text(report.path("event"), "type"));
     }
 
     // Finds or creates the state for a remote IP; null for loopback or when the table is full of alerted IPs.
@@ -539,6 +478,23 @@ public final class ReportStore {
         return !quiet.isEmpty();
     }
 
+    // Moves lastSeen (and the last operation, when given) forward; a replayed older record never moves it back.
+    private static void seenAt(AttackerState s, Instant at, String op) {
+        if (s.lastSeen == null || !at.isBefore(s.lastSeen)) {
+            s.lastSeen = at;
+            if (op != null) {
+                s.lastOperation = op;
+            }
+        }
+    }
+
+    // One event in the ENUM_WINDOW activity buffer; pruning bounds the buffer to the window.
+    private static void countEvent(AttackerState s, Instant at) {
+        s.events++;
+        s.eventTimes.addLast(at);
+        pruneOlderThan(s.eventTimes, at.minus(ENUM_WINDOW));
+    }
+
     // Remembers when a stage was first reached. Caller holds lock.
     private static void reach(AttackerState s, Stage stage, Instant at) {
         s.stages.merge(stage, at, (old, t) -> t.isBefore(old) ? t : old);
@@ -559,13 +515,8 @@ public final class ReportStore {
         if (s == null) {
             return;
         }
-        if (s.lastSeen == null || !at.isBefore(s.lastSeen)) {
-            s.lastSeen = at;
-            s.lastOperation = op;
-        }
-        s.events++;
-        s.eventTimes.addLast(at);
-        pruneOlderThan(s.eventTimes, at.minus(ENUM_WINDOW));
+        seenAt(s, at, op);
+        countEvent(s, at);
         if ("net.ping".equals(eventType)) {
             reach(s, Stage.CONTACT, at);
             return;
@@ -625,16 +576,11 @@ public final class ReportStore {
         if (s == null) {
             return;
         }
-        if (s.lastSeen == null || !at.isBefore(s.lastSeen)) {
-            s.lastSeen = at;
-            s.lastOperation = op;
-        }
+        seenAt(s, at, op);
         if (mac != null) {
             s.mac = mac;
         }
-        s.events++;
-        s.eventTimes.addLast(at);
-        pruneOlderThan(s.eventTimes, at.minus(ENUM_WINDOW));   // bounds the buffer to the window
+        countEvent(s, at);
         if (authFailure) {
             s.authFailures++;
             reach(s, Stage.LOGIN, at);
@@ -662,9 +608,7 @@ public final class ReportStore {
         if (s == null) {
             return;
         }
-        if (s.lastSeen == null || !at.isBefore(s.lastSeen)) {
-            s.lastSeen = at;
-        }
+        seenAt(s, at, null);
         s.scanned = true;
         reach(s, Stage.RECON, at);
     }
@@ -675,13 +619,8 @@ public final class ReportStore {
         if (s == null) {
             return;
         }
-        if (s.lastSeen == null || !at.isBefore(s.lastSeen)) {
-            s.lastSeen = at;
-            s.lastOperation = op;
-        }
-        s.events++;
-        s.eventTimes.addLast(at);
-        pruneOlderThan(s.eventTimes, at.minus(ENUM_WINDOW));
+        seenAt(s, at, op);
+        countEvent(s, at);
         if (probe) {
             s.probed = true;
             reach(s, Stage.RECON, at);
@@ -697,9 +636,7 @@ public final class ReportStore {
         if (s == null) {
             return;
         }
-        if (s.lastSeen == null || !at.isBefore(s.lastSeen)) {
-            s.lastSeen = at;
-        }
+        seenAt(s, at, null);
         if (confirmed) {
             s.confirmed = true;
             reach(s, Stage.TAKEOVER, at);
@@ -823,11 +760,9 @@ public final class ReportStore {
         List<AgentView> out = new ArrayList<>();
         for (AgentState a : agents.values()) {
             Instant lastSeen = a.lastSeen;
-            boolean online = lastSeen != null
-                    && Duration.between(lastSeen, now).compareTo(ONLINE_AFTER) <= 0;
             out.add(new AgentView(
                     a.agentId,
-                    online ? "online" : "offline",
+                    online(lastSeen, now) ? "online" : "offline",
                     iso(lastSeen),
                     iso(a.firstSeen),
                     a.totalReports,
@@ -844,8 +779,7 @@ public final class ReportStore {
         Instant now = Instant.now();
         int online = 0;
         for (AgentState a : agents.values()) {
-            Instant lastSeen = a.lastSeen;
-            if (lastSeen != null && Duration.between(lastSeen, now).compareTo(ONLINE_AFTER) <= 0) {
+            if (online(a.lastSeen, now)) {
                 online++;
             }
         }
@@ -854,11 +788,14 @@ public final class ReportStore {
                 agents.size(),
                 online,
                 new TreeMap<>(bySource),
-                new TreeMap<>(byClassification),
                 new TreeMap<>(byOperation),
                 new TreeMap<>(byEventType),
                 new TreeMap<>(byEventKind),
                 unknownEventTypes);
+    }
+
+    private static boolean online(Instant lastSeen, Instant now) {
+        return lastSeen != null && Duration.between(lastSeen, now).compareTo(ONLINE_AFTER) <= 0;
     }
 
     // Past MAX_KEYS distinct keys, a new key is counted under "other". Caller holds lock.
@@ -872,7 +809,8 @@ public final class ReportStore {
         }
     }
 
-    private static String text(JsonNode node, String field) {
+    // Non-blank text field, else null. Also used by ReportHandler, so both read reports by the same rule.
+    public static String text(JsonNode node, String field) {
         JsonNode v = node.get(field);
         return v != null && v.isTextual() && !v.asText().isBlank() ? v.asText() : null;
     }

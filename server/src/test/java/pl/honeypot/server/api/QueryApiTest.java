@@ -48,10 +48,10 @@ class QueryApiTest {
     }
 
     private void report(String agent, String source) throws Exception {
-        String body = "{\"schema_version\":1,\"report_id\":\"" + String.format("%064x", ++counter)
+        String body = "{\"schema_version\":2,\"report_id\":\"" + String.format("%064x", ++counter)
                 + "\",\"agent_id\":\"" + agent + "\",\"observed_at\":\"2026-11-20T10:00:00Z\",\"source\":\""
                 + source + "\",\"operation\":\"append\",\"path\":\"/x\","
-                + "\"analysis\":{\"classification\":\"unknown\"},\"complete\":true,\"error\":null}";
+                + "\"analysis\":{\"classification\":\"unknown\"},\"complete\":true,\"error\":null,\"event\":{\"category\":\"system\",\"type\":\"log.entry\",\"severity\":\"info\",\"outcome\":\"unknown\"}}";
         assertEquals(201, http(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + app.port() + "/events"))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body))).statusCode());
@@ -154,15 +154,14 @@ class QueryApiTest {
         }
         JsonNode v = mapper.readTree(get("/api/version").body());
         assertEquals("9.9.9", v.get("server_version").asText());
-        assertEquals(1, v.get("schema_versions").get(0).asInt());
-        assertEquals(2, v.get("schema_versions").get(1).asInt());
+        assertEquals("[2]", v.get("schema_versions").toString());
     }
 
     @Test
     void ingestIsReachableOnBothPaths() throws Exception {
         for (String path : new String[] {"/events", "/api/events"}) {
-            String body = "{\"schema_version\":1,\"report_id\":\"" + String.format("%064x", ++counter)
-                    + "\",\"agent_id\":\"a1\",\"source\":\"log\",\"operation\":\"append\"}";
+            String body = "{\"schema_version\":2,\"report_id\":\"" + String.format("%064x", ++counter)
+                    + "\",\"agent_id\":\"a1\",\"source\":\"log\",\"operation\":\"append\",\"event\":{\"category\":\"system\",\"type\":\"log.entry\",\"severity\":\"info\",\"outcome\":\"unknown\"}}";
             assertEquals(201, http(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + app.port() + path))
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(body))).statusCode(), path);

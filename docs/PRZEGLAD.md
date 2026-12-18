@@ -91,7 +91,7 @@ Tylko HTTPS, nasłuch na `127.0.0.1:8443`. Agentów nie trzeba rejestrować — 
 
 ### `POST /events` (`ReportHandler`)
 
-1. Sprawdza kopertę: `schema_version=1`, `report_id` (64 znaki hex), `agent_id`, `source`, `operation`.
+1. Sprawdza kopertę: `schema_version=2`, blok `event`, `report_id` (64 znaki hex), `agent_id`, `source`, `operation`.
    Zła koperta daje 400, a agent odkłada taki raport jako `.rejected`.
 2. Odfiltrowuje połączenie agenta do własnego kolektora (inaczej raportowałby je w kółko).
 3. **Deduplikacja** po `report_id` (zbiór w pamięci, odbudowywany z pliku przy starcie).
