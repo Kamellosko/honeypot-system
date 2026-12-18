@@ -212,6 +212,19 @@ def main(helper):
             assert pending(helper, flood_state) == 0
         finally:
             receiver.close()
+        # With REJECTED_MAX (1000) reports already parked, another refused one is deleted, not parked: no unbounded growth.
+        cap_state = directory / "cap-state"
+        call(helper, "queue", cap_state)
+        for i in range(1000):
+            (cap_state / "pending" / f"{i:064x}.json.rejected").touch(mode=0o600)
+        receiver = Receiver(valid_cert, valid_key, 400)
+        try:
+            send(helper, cap_state, receiver, ca_cert, rounds=2)
+            assert pending(helper, cap_state) == 0
+            parked = list((cap_state / "pending").glob("*.rejected"))
+            assert len(parked) == 1000, len(parked)
+        finally:
+            receiver.close()
         # Several reports in one process go over ONE TLS connection (no new handshake per report).
         reuse_state = directory / "reuse-state"
         for tag in ("one", "two", "three"):

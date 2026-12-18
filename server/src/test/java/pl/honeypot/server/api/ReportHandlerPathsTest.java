@@ -20,7 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
 import pl.honeypot.server.store.JsonlLog;
 import pl.honeypot.server.store.ReportStore;
 
-// Branches of POST /events that ReportHandlerTest (schema v1/v2 only) does not reach.
+// Branches of POST /events that ReportHandlerTest (schema version and event block only) does not reach.
 class ReportHandlerPathsTest {
     private static final String ID = "0".repeat(63) + "1";
     private static final int SERVER_PORT = 8443;
@@ -50,14 +50,18 @@ class ReportHandlerPathsTest {
     }
 
     private static String body(String id, String agent, String source, String op, String cls) {
-        return "{\"schema_version\":1,\"report_id\":\"" + id + "\",\"agent_id\":\"" + agent + "\",\"source\":\"" + source
-                + "\",\"operation\":\"" + op + "\",\"analysis\":{\"classification\":\"" + cls + "\"}}";
+        return "{\"schema_version\":2,\"report_id\":\"" + id + "\",\"agent_id\":\"" + agent + "\",\"source\":\"" + source
+                + "\",\"operation\":\"" + op + "\",\"analysis\":{\"classification\":\"" + cls + "\"}," + event("log.entry") + "}";
+    }
+
+    private static String event(String type) {
+        return "\"event\":{\"category\":\"system\",\"type\":\"" + type + "\",\"severity\":\"info\",\"outcome\":\"unknown\"}";
     }
 
     private static String upload(int localPort, String peerIp) {
-        return "{\"schema_version\":1,\"report_id\":\"" + ID + "\",\"agent_id\":\"a1\",\"source\":\"network\","
+        return "{\"schema_version\":2,\"report_id\":\"" + ID + "\",\"agent_id\":\"a1\",\"source\":\"network\","
                 + "\"operation\":\"tcp_connection_observed\",\"connection\":{\"local_ip\":\"127.0.0.1\",\"local_port\":"
-                + localPort + ",\"peer\":{\"ip\":\"" + peerIp + "\"}}}";
+                + localPort + ",\"peer\":{\"ip\":\"" + peerIp + "\"}}," + event("net.connection") + "}";
     }
 
     @Test

@@ -52,6 +52,14 @@ void hp_json_base64(FILE *out, const unsigned char *data, size_t n) {
   explicit_bzero(encoded, sizeof(encoded));
 }
 
+// "key":"text", or "key":null,"key_base64":"..." when the bytes are not valid UTF-8 (JSON must stay valid).
+void hp_json_text(FILE *out, const char *key, const unsigned char *s, size_t n) {
+  fprintf(out, "\"%s\":", key);
+  if (hp_valid_utf8(s, n)) { hp_json_string(out, s, n); return; }
+  fprintf(out, "null,\"%s_base64\":", key);
+  hp_json_base64(out, s, n);
+}
+
 int hp_report_id(char out[65]) {
   static const char hex[] = "0123456789abcdef";
   unsigned char bytes[32];

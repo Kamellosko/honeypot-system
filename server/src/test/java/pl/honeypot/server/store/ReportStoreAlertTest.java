@@ -115,14 +115,13 @@ class ReportStoreAlertTest {
     }
 
     @Test
-    void breadcrumbReadIsBaitWithoutEvent() throws Exception {
-        store.insert(report("samba_audit", null,
-                ",\"content\":\"smbd_audit: bob|203.0.113.9|pc|Archiwum$|open|ok|IT/" + MARKER + "\","
-                        + "\"network_context\":{\"endpoints\":[{\"ip\":\"203.0.113.9\"}]}"));
+    void breadcrumbReadIsBait() throws Exception {
+        store.insert(report("samba_audit", event("samba.audit", "203.0.113.9", "bob", null),
+                ",\"content\":\"smbd_audit: bob|203.0.113.9|pc|Archiwum$|open|ok|IT/" + MARKER + "\""));
         assertEquals("bait", store.attackers().get(0).threat());
         assertEquals(1, notices.size());
         assertTrue(notices.get(0).newLevel());
-        assertEquals(null, notices.get(0).event());   // v1-style report: nothing to show but the level
+        assertEquals("samba.audit", notices.get(0).event().type());
     }
 
     @Test
@@ -130,8 +129,7 @@ class ReportStoreAlertTest {
         for (int i = 0; i < 5; i++) {
             fail("203.0.113.9", "root");
         }
-        store.insert(report("authentication_success", null,
-                ",\"content\":\"Nov 20 17:03:58 fs sshd[1]: Accepted password for backup_srv from 203.0.113.9 port 1 ssh2\""));
+        store.insert(report("authentication_success", event("auth.success", "203.0.113.9", "backup_srv", null), null));
         assertEquals(2, notices.size());
         assertEquals("confirmed", notices.get(1).attacker().threat());
         assertTrue(notices.get(1).newLevel());
@@ -172,8 +170,7 @@ class ReportStoreAlertTest {
         for (int i = 0; i < 5; i++) {
             fail("203.0.113.9", "root");
         }
-        store.insert(report("authentication_success", null,
-                ",\"content\":\"Nov 20 17:03:58 fs sshd[1]: Accepted password for backup_srv from 203.0.113.9 port 1 ssh2\""));
+        store.insert(report("authentication_success", event("auth.success", "203.0.113.9", "backup_srv", null), null));
         var a = store.attackers().get(0);
         assertEquals("confirmed", a.threat());
         assertTrue(a.lastBruteForce() != null);

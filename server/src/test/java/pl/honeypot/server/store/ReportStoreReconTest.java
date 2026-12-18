@@ -155,8 +155,7 @@ class ReportStoreReconTest {
         assertEquals(at(20), a.stages().get("login"));
         assertEquals(at(10), a.stages().get("bait"));
 
-        add(5, "authentication_success", ",\"content\":\"Nov 20 17:03:58 host sshd[1]: Accepted password for backup_srv from "
-                + IP + " port 5 ssh2\"");
+        event(5, "auth.success", "backup_srv");
         assertEquals(at(5), only().stages().get("takeover"));
     }
 

@@ -20,21 +20,16 @@ przez tunel SSH i własne dostawy serwera, nie atakujący.
 
 Serwer wyciąga je z raportów w `ReportStore.index(...)`:
 
-| Źródło w raporcie | Pole | Liczone jako |
-| --- | --- | --- |
-| `source: network`, `tcp_connection_observed` | `connection.peer.ip` / `.mac` | połączenie |
-| `classification: authentication_failure` (SSH i SMB) | `network_context.endpoints[0].ip` (tylko pierwszy adres) | nieudane logowanie |
+Pełna lista zdarzeń i tego, jak się liczą, jest w `docs/DOKUMENTACJA-TECHNICZNA.md`, rozdz. 7.1.
 
-SSH i SMB trafiają do tego samego kanału `authentication_failure`, bo agent
-dopasowuje w logach „Failed password" oraz `NT_STATUS_LOGON_FAILURE`, `NT_STATUS_WRONG_PASSWORD`
-i `NT_STATUS_NO_SUCH_USER`.
+Adres atakującego to zawsze `event.src.ip` ustawione przez agenta (sshd: adres po ostatnim ` from `, Samba:
+`remote host [...]` albo pole `%I`). Serwer nie zgaduje adresu z treści linii: linia Samby zawiera też adres samego
+serwera, a nazwa użytkownika wpisana przez atakującego może udawać adres. Połączenia TCP biorą adres z `connection.peer.ip`.
 
-Liczony jest **tylko pierwszy** adres z `network_context.endpoints`. Agent wstawia tam na początek
-prawdziwego klienta (`remote host [ipv4:…]` w Sambie, `from <IP>` w sshd). Dalsze adresy to sam serwer
-(`local host [ipv4:…]` w linii Samby) albo adresy, które atakujący może wpisać w nazwę użytkownika,
-więc liczenie wszystkich zrobiłoby z honeypota i z niewinnych hostów „atakujących".
-
-Tabela ma limit 10 000 adresów (`MAX_ATTACKERS`); po jego osiągnięciu nowe IP nie są śledzone.
+Tabela ma limit 10 000 adresów (`MAX_ATTACKERS`). Gdy jest pełna, serwer usuwa z pamięci 1000 najdawniej widzianych
+adresów, które nigdy nie osiągnęły poziomu alarmowego (ich rekordy zostają w logu). Dzięki temu zalew podrobionych
+źródeł (ping, NBNS) nie zablokuje śledzenia prawdziwego atakującego. Adresy z alarmem nigdy nie są usuwane; dopiero gdy
+cała tabela to takie adresy, nowe IP nie są śledzone.
 
 ## Klasyfikacja (poziom zagrożenia)
 
@@ -66,12 +61,9 @@ detection.confirm.accounts=backup_srv         # udane logowanie = confirmed
 detection.breadcrumb.marker=kopia_zapasowa.sh # odczyt pliku z tym markerem = breadcrumb_read
 ```
 
-Poziom `confirmed` i flaga `breadcrumb_read` biorą się z **parsowania treści logu**
-(`content`): „Accepted … for <konto> from <IP>" (udane SSH) oraz obecność markera
-okruszka w linii `full_audit` (IP z `network_context`). Obie reguły są odporne na tekst wpisany
-przez atakującego: „Accepted…" liczy się tylko na początku linii za nagłówkiem syslogu, a marker tylko
-w raporcie `samba_audit`. `confirmed` nadpisuje każdy
-inny poziom.
+Poziom `confirmed` daje zdarzenie `auth.success` na koncie z `detection.confirm.accounts`. Flagę `breadcrumb_read`
+daje zdarzenie `samba.audit`, którego treść zawiera marker okruszka (marker w innym tekście, np. w nazwie konta SSH, się
+nie liczy). Podrobione „Accepted …” wpisane w nazwę konta odrzuca agent. `confirmed` nadpisuje każdy inny poziom.
 
 Lista jest sortowana malejąco po poziomie, a przy remisie po czasie ostatniego
 zdarzenia — najgroźniejsi i najświeżsi na górze.

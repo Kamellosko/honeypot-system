@@ -141,18 +141,19 @@ int hp_store_record_log(struct hp_store *s, const char *source,
   return 0;
 }
 
-int hp_store_pending_count(const struct hp_store *s) {
+// Files named '<64 hex><suffix>' in the queue: the sender's shape. Other files do not count.
+static int count_queue(const struct hp_store *s, const char *suffix) {
   int fd = openat(s->pending_fd, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC), count = 0;
   if (fd < 0) return -1;
   DIR *dir = fdopendir(fd);
   if (!dir) { close(fd); return -1; }
   struct dirent *ent;
+  size_t want = 64 + strlen(suffix);
   for (;;) {
     errno = 0;
     ent = readdir(dir);
     if (!ent) { if (errno) count = -1; break; }
-    // Same queue shape as the sender: '<64 hex>.json'; '.rejected' and other files do not count.
-    if (strlen(ent->d_name) == 69 && !strcmp(ent->d_name + 64, ".json") && strspn(ent->d_name, "0123456789abcdef") == 64) {
+    if (strlen(ent->d_name) == want && !strcmp(ent->d_name + 64, suffix) && strspn(ent->d_name, "0123456789abcdef") == 64) {
       if (count == INT_MAX) { count = -1; break; }
       count++;
     }
@@ -160,6 +161,10 @@ int hp_store_pending_count(const struct hp_store *s) {
   if (closedir(dir)) count = -1;
   return count;
 }
+
+int hp_store_pending_count(const struct hp_store *s) { return count_queue(s, ".json"); }
+
+int hp_store_rejected_count(const struct hp_store *s) { return count_queue(s, ".json.rejected"); }
 
 static int open_rooted(int root, const char *relative) {
   return hp_open_beneath(root, relative, O_RDONLY | O_NONBLOCK, 0);
@@ -342,16 +347,6 @@ static int capture(int root, const char *relative, int dst, struct stat *result)
   return -1;
 }
 
-static void json_path(FILE *out, const char *path) {
-  size_t n = strlen(path);
-  if (hp_valid_utf8((const unsigned char *)path, n)) {
-    fputs("\"path\":", out); hp_json_string(out, (const unsigned char *)path, n);
-  } else {
-    fputs("\"path\":null,\"path_base64\":", out);
-    hp_json_base64(out, (const unsigned char *)path, n);
-  }
-}
-
 // Avoids a full directory scan per report. The sender only deletes files, so the estimate can only be too high.
 static int pending_has_room(struct hp_store *s) {
   struct timespec now;
@@ -391,7 +386,7 @@ static FILE *report_begin(struct hp_store *s, const char *source, const char *op
   fprintf(out, ",\"observed_at\":\"%s\",\"source\":", utc);
   hp_json_string(out, (const unsigned char *)source, strlen(source));
   fputs(",\"operation\":", out); hp_json_string(out, (const unsigned char *)operation, strlen(operation));
-  fputc(',', out); json_path(out, path);
+  fputc(',', out); hp_json_text(out, "path", (const unsigned char *)path, strlen(path));
   return out;
 }
 
@@ -443,11 +438,7 @@ int hp_report_simple(struct hp_store *s, const char *source, const char *operati
   fputs(error ? "false" : "true", out);
   fputs(",\"error\":", out);
   if (error) hp_json_string(out, (const unsigned char *)error, strlen(error)); else fputs("null", out);
-  if (content) {
-    fputs(",\"content\":", out);
-    if (hp_valid_utf8(content, content_size)) hp_json_string(out, content, content_size);
-    else { fputs("null,\"content_base64\":", out); hp_json_base64(out, content, content_size); }
-  }
+  if (content) { fputc(',', out); hp_json_text(out, "content", content, content_size); }
   return report_end(s, out, filename);
 }
 
@@ -489,13 +480,8 @@ int hp_snapshot_rename(struct hp_store *s, const char *old_path, const char *new
   char filename[80];
   FILE *out = report_begin(s, "share", "rename", new_path, filename);
   if (!out) return -1;
-  fputs(",\"previous_path\":", out);
-  if (hp_valid_utf8((const unsigned char *)old_path, strlen(old_path)))
-    hp_json_string(out, (const unsigned char *)old_path, strlen(old_path));
-  else {
-    fputs("null,\"previous_path_base64\":", out);
-    hp_json_base64(out, (const unsigned char *)old_path, strlen(old_path));
-  }
+  fputc(',', out);
+  hp_json_text(out, "previous_path", (const unsigned char *)old_path, strlen(old_path));
   struct hp_event event;
   hp_event_file(&event, "rename");
   hp_event_write(out, &event);
@@ -558,13 +544,10 @@ static void write_evidence(FILE *out, const struct hp_store *s, const char *path
          (!previous_len || !memmem(e->content, e->size, previous, previous_len)))) continue;
     if (!first) fputc(',', out);
     first = 0;
-    fputs("{\"source\":", out);
-    if (hp_valid_utf8((const unsigned char *)e->source, strlen(e->source)))
-      hp_json_string(out, (const unsigned char *)e->source, strlen(e->source));
-    else { fputs("null,\"source_base64\":", out); hp_json_base64(out, (const unsigned char *)e->source, strlen(e->source)); }
-    fputs(",\"context_only\":true,\"content\":", out);
-    if (hp_valid_utf8(e->content, e->size)) hp_json_string(out, e->content, e->size);
-    else { fputs("null,\"content_base64\":", out); hp_json_base64(out, e->content, e->size); }
+    fputc('{', out);
+    hp_json_text(out, "source", (const unsigned char *)e->source, strlen(e->source));
+    fputs(",\"context_only\":true,", out);
+    hp_json_text(out, "content", e->content, e->size);
     fputs(",\"network_context\":", out);
     hp_write_network_context(out, e->content, e->size);
     fputc('}', out);

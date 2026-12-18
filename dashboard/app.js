@@ -63,16 +63,7 @@ function dayOf(iso) {
   return isNaN(t) ? "" : new Date(t).toLocaleDateString("pl-PL", { day: "numeric", month: "long", year: "numeric" });
 }
 
-function classTone(c) {
-  const danger = ["authentication_failure", "file_change", "rename", "delete",
-    "delete_during_downtime", "downtime_change"];
-  const warn = ["tcp_connection", "samba_audit", "observation_gap", "authentication_success"];
-  if (danger.includes(c)) return "danger";
-  if (warn.includes(c)) return "warn";
-  return "info";
-}
-
-// Human names for schema v2 event.type; unknown types are shown as-is.
+// Human names for event.type; unknown types are shown as-is.
 const EVENT_LABELS = {
   "auth.failure": "nieudane logowanie",
   "auth.attempt": "próba hasła",
@@ -87,7 +78,6 @@ const EVENT_LABELS = {
   "net.connection": "połączenie TCP",
   "file.change": "zmiana pliku",
   "samba.audit": "audyt Samby",
-  "system.heartbeat": "heartbeat",
   "system.observation_gap": "luka w obserwacji",
   "system.source_unavailable": "źródło niedostępne",
   "log.entry": "wpis logu",
@@ -103,19 +93,12 @@ function kindLabel(type, service) {
   return service ? service.toUpperCase() + " · " + name : name;
 }
 
-// Label for one report: the v2 event block when present, else the v1 classification.
 function eventLabel(r) {
-  const ev = r.event;
-  if (ev && ev.type) return kindLabel(ev.type, ev.service);
-  return r.analysis ? r.analysis.classification : null;
+  return r.event && r.event.type ? kindLabel(r.event.type, r.event.service) : null;
 }
 
-function eventTone(r) {
-  const t = r.event && r.event.type;
-  if (!t) return classTone(r.analysis ? r.analysis.classification : null);
-  if (TYPE_DANGER.includes(t)) return "danger";
-  if (TYPE_WARN.includes(t)) return "warn";
-  return "info";
+function typeTone(t) {
+  return TYPE_DANGER.includes(t) ? "danger" : TYPE_WARN.includes(t) ? "warn" : "info";
 }
 
 // Threat levels from /api/attackers, most serious first.
@@ -171,10 +154,6 @@ function summarize(r) {
     return s;
   }
 
-  if (r.source === "system" && r.operation === "heartbeat") {
-    return "<span class='sub'>heartbeat</span>";
-  }
-
   if (r.operation === "rename") {
     const prev = r.previous_path != null ? esc(r.previous_path)
       : (r.previous_path_base64 ? "(binarna)" : "?");
@@ -223,21 +202,14 @@ function renderStats(s) {
   el("stat-agents-total").textContent = s.total_agents;
   el("stat-events").textContent = s.total_events;
   el("stat-sources").textContent = s.by_source ? Object.keys(s.by_source).length : 0;
-  // Prefer "type/service" counts (server >= 0.3.1); older servers only send by_classification.
-  const kinds = Object.entries(s.by_event_kind || {}).filter(([k]) => k !== "system.heartbeat");
-  if (kinds.length) {
-    el("stat-classes").innerHTML = kinds.sort((a, b) => b[1] - a[1]).slice(0, 6).map(([key, n]) => {
-      const slash = key.indexOf("/");
-      const type = slash < 0 ? key : key.slice(0, slash);
-      const service = slash < 0 ? null : key.slice(slash + 1);
-      const tone = eventTone({ event: { type } });
-      return `<span class="c-${tone}">${esc(kindLabel(type, service))} ${esc(n)}</span>`;
-    }).join("");
-    return;
-  }
-  const classes = Object.entries(s.by_classification || {}).sort((a, b) => b[1] - a[1]).slice(0, 6);
-  el("stat-classes").innerHTML = classes
-    .map(([name, n]) => `<span class="c-${classTone(name)}">${esc(name)} ${esc(n)}</span>`).join("");
+  // "type/service" counts, e.g. "auth.failure/ssh".
+  const kinds = Object.entries(s.by_event_kind || {});
+  el("stat-classes").innerHTML = kinds.sort((a, b) => b[1] - a[1]).slice(0, 6).map(([key, n]) => {
+    const slash = key.indexOf("/");
+    const type = slash < 0 ? key : key.slice(0, slash);
+    const service = slash < 0 ? null : key.slice(slash + 1);
+    return `<span class="c-${typeTone(type)}">${esc(kindLabel(type, service))} ${esc(n)}</span>`;
+  }).join("");
 }
 
 function renderAgents(agents) {
@@ -413,7 +385,7 @@ function renderEvents(events, fetched) {
       rows.push(`<tr class="day"><td colspan="7">${esc(d)}</td></tr>`);
     }
     const cls = eventLabel(r);
-    const tone = eventTone(r);
+    const tone = typeTone(r.event && r.event.type);
     const mark = tone === "danger" ? "! " : tone === "warn" ? "~ " : "";
     rows.push(`<tr class="clickable row-${tone}" tabindex="0" data-id="${esc(r.report_id)}">
       <td class="time" title="${esc(when)}">${g.count > 1 ? `${clock(g.from)}–${clock(when)}` : clock(when)}</td>
@@ -495,9 +467,8 @@ async function refresh() {
   const agent = el("filter-agent").value;
   const limit = Number(el("filter-limit").value) || 100;
   const hideUnknown = el("hide-unknown").checked;
-  const hideHeartbeat = el("hide-heartbeat").checked;
   const text = el("filter-text").value.trim().toLowerCase();
-  const filtering = hideUnknown || hideHeartbeat || text;
+  const filtering = hideUnknown || text;
   // Przy filtrowaniu pobieramy więcej, żeby po odfiltrowaniu została pełna lista.
   const fetchLimit = filtering ? Math.min(limit * 5, 1000) : limit;
   const query = new URLSearchParams();
@@ -521,7 +492,6 @@ async function refresh() {
       shown = events.filter((r) => {
         if (r.error || r.complete === false) return true;   // luki w obserwacji zawsze widoczne
         const c = r.analysis && r.analysis.classification;
-        if (hideHeartbeat && c === "heartbeat") return false;
         if (hideUnknown && (!c || c === "unknown")) return false;
         return !text || haystack(r).includes(text);
       }).slice(0, limit);
@@ -547,7 +517,7 @@ function scheduleAuto() {
 function force() { lastSignature = ""; refresh(); }
 
 el("refresh").addEventListener("click", force);
-["filter-source", "filter-agent", "filter-limit", "hide-unknown", "hide-heartbeat"]
+["filter-source", "filter-agent", "filter-limit", "hide-unknown"]
   .forEach((id) => el(id).addEventListener("change", force));
 let typing = null;
 el("filter-text").addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(force, 250); });

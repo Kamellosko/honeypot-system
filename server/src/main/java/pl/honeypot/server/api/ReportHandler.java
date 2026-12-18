@@ -41,30 +41,28 @@ public final class ReportHandler implements Handler {
             throw new BadRequestResponse("body must be a JSON object");
         }
         JsonNode schema = body.get("schema_version");
-        if (schema == null || !schema.isInt() || (schema.asInt() != 1 && schema.asInt() != 2)) {
-            throw new BadRequestResponse("schema_version must be 1 or 2");
+        if (schema == null || !schema.isInt() || schema.asInt() != 2) {
+            throw new BadRequestResponse("schema_version must be 2");
         }
-        if (schema.asInt() == 2) {
-            EventValidator.validate(body.get("event"));
-        }
-        String reportId = str(body, "report_id");
+        EventValidator.validate(body.get("event"));
+        String reportId = ReportStore.text(body, "report_id");
         if (reportId == null || !REPORT_ID.matcher(reportId).matches()) {
             throw new BadRequestResponse("report_id must be 64 lowercase hex chars");
         }
-        String agentId = str(body, "agent_id");
+        String agentId = ReportStore.text(body, "agent_id");
         if (agentId == null || !AGENT_ID.matcher(agentId).matches()) {
             throw new BadRequestResponse("agent_id must be 1-64 chars of [A-Za-z0-9._-]");
         }
-        String source = str(body, "source");
+        String source = ReportStore.text(body, "source");
         if (source != null && !SOURCES.contains(source)) {
             throw new BadRequestResponse("unknown source");
         }
-        String operation = str(body, "operation");
+        String operation = ReportStore.text(body, "operation");
         if (operation != null && !OPERATION.matcher(operation).matches()) {
             throw new BadRequestResponse("invalid operation");
         }
         JsonNode analysis = body.get("analysis");
-        String classification = analysis != null ? str(analysis, "classification") : null;
+        String classification = analysis != null ? ReportStore.text(analysis, "classification") : null;
         if (classification != null && !CLASSIFICATION.matcher(classification).matches()) {
             throw new BadRequestResponse("invalid classification");
         }
@@ -91,7 +89,7 @@ public final class ReportHandler implements Handler {
     }
 
     private boolean isOwnUpload(JsonNode body) {
-        if (!"tcp_connection_observed".equals(str(body, "operation"))) {
+        if (!"tcp_connection_observed".equals(ReportStore.text(body, "operation"))) {
             return false;
         }
         JsonNode c = body.get("connection");
@@ -114,10 +112,5 @@ public final class ReportHandler implements Handler {
             }
             throw e;
         }
-    }
-
-    private static String str(JsonNode node, String field) {
-        JsonNode v = node.get(field);
-        return v != null && v.isTextual() && !v.asText().isBlank() ? v.asText() : null;
     }
 }

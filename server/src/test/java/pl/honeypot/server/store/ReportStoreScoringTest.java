@@ -1,6 +1,7 @@
 package pl.honeypot.server.store;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
@@ -128,42 +129,35 @@ class ReportStoreScoringTest {
         assertEquals("contact", find(s, "198.51.100.3").threat(), "same ports five minutes ago no longer count");
     }
 
-    @Test
-    void acceptedLoginOnDecoyAccountIsConfirmed() throws Exception {
-        ReportStore s = open(MARKER);
-        s.insert(live("a1", "append", ",\"content\":\"Nov 20 17:03:58 fs sshd[1]: Accepted password for backup_srv from 198.51.100.7 port 22 ssh2\""));
-        s.insert(live("a1", "append", ",\"content\":\"Nov 20 17:03:58 fs sshd[1]: Accepted publickey for backup_srv from 198.51.100.9 port 22 ssh2\""));
-        s.insert(live("a1", "append", ",\"content\":\"Nov 20 17:03:58 fs sshd[1]: Accepted password for bob from 198.51.100.8 port 22 ssh2\""));
-        assertEquals("confirmed", find(s, "198.51.100.7").threat());
-        assertEquals("confirmed", find(s, "198.51.100.9").threat());
-        assertNull(find(s, "198.51.100.8"), "a login to an ordinary account is not tracked");
+    private static String ev(String type, String ip, String user) {
+        return ",\"event\":{\"type\":\"" + type + "\",\"src\":{\"ip\":\"" + ip + "\"}"
+                + (user == null ? "" : ",\"user\":{\"name\":\"" + user + "\"}") + "}";
     }
 
     @Test
-    void acceptedTextInsideAUserNameConfirmsNobody() throws Exception {
+    void acceptedLoginOnDecoyAccountIsConfirmed() throws Exception {
         ReportStore s = open(MARKER);
-        String hdr = "Nov 20 17:03:58 fs sshd[1]: ";
-        String forged = "Accepted password for backup_srv from 6.6.6.6 port 1 ssh2";
-        s.insert(live("a1", "append", ",\"content\":\"" + hdr + "Invalid user x sshd[2]: " + forged + " from 198.51.100.50 port 22\""));
-        s.insert(live("a1", "append", ",\"content\":\"" + hdr + "Failed password for invalid user " + forged + " from 198.51.100.51 port 22 ssh2\""));
-        s.insert(live("a1", "append", ",\"content\":\"" + hdr + "Invalid user " + hdr + forged + " from 198.51.100.52 port 22\""));
-        assertNull(find(s, "6.6.6.6"), "an address typed into a user name must never become an attacker");
+        s.insert(live("a1", "append", ev("auth.success", "198.51.100.7", "backup_srv")));
+        s.insert(live("a1", "append", ev("auth.success", "198.51.100.8", "bob")));
+        assertEquals("confirmed", find(s, "198.51.100.7").threat());
+        assertNull(find(s, "198.51.100.8"), "a login to an ordinary account is not tracked");
     }
 
     @Test
     void breadcrumbMarkerOutsideASambaAuditIsIgnored() throws Exception {
         ReportStore s = open(MARKER);
-        String endpoints = ",\"network_context\":{\"endpoints\":[{\"ip\":\"198.51.100.60\"}]}";
-        s.insert(live("a1", "append", ",\"analysis\":{\"classification\":\"invalid_user\"},\"content\":\"sshd[1]: Invalid user " + MARKER + " from 198.51.100.60 port 22\"" + endpoints));
-        assertNull(find(s, "198.51.100.60"), "an SSH user name is not a read of the breadcrumb");
+        s.insert(live("a1", "append", ",\"content\":\"sshd[1]: Invalid user " + MARKER + " from 198.51.100.60 port 22\""
+                + ev("auth.invalid_user", "198.51.100.60", MARKER)));
+        assertFalse(find(s, "198.51.100.60").breadcrumbRead(), "an SSH user name is not a read of the breadcrumb");
     }
 
     @Test
-    void onlyTheFirstEndpointIsTheAttacker() throws Exception {
+    void attackerIsTheEventSourceNotOtherAddressesInTheLine() throws Exception {
         ReportStore s = open(MARKER);
-        String endpoints = ",\"network_context\":{\"endpoints\":[{\"ip\":\"198.51.100.20\"},{\"ip\":\"192.0.2.1\"}]}";
-        s.insert(live("a1", "append", ",\"analysis\":{\"classification\":\"authentication_failure\"}" + endpoints));
-        s.insert(live("a1", "append", ",\"analysis\":{\"classification\":\"samba_audit\"},\"content\":\"smbd_audit: a|1.1.1.1|pc|S|open|ok|" + MARKER + "\"" + endpoints));
+        String others = ",\"network_context\":{\"endpoints\":[{\"ip\":\"192.0.2.1\"}]}";
+        s.insert(live("a1", "append", others + ev("auth.failure", "198.51.100.20", "a")));
+        s.insert(live("a1", "append", ",\"content\":\"smbd_audit: a|192.0.2.1|pc|S|open|ok|" + MARKER + "\"" + others
+                + ev("samba.audit", "198.51.100.20", "a")));
         assertEquals(1, s.attackers().size());
         AttackerView a = find(s, "198.51.100.20");
         assertEquals(1, a.authFailures());
@@ -178,17 +172,47 @@ class ReportStoreScoringTest {
     }
 
     @Test
-    void attackerTableStopsGrowingAtTenThousandButKnownIpsStayLive() throws Exception {
+    void spoofedPingFloodMakesRoomForARealAttackerAndKeepsAlertedIps() throws Exception {
+        List<String> lines = new ArrayList<>();
+        int id = 0;
+        for (int i = 0; i < 5; i++) {
+            lines.add(line(++id, ago(7200 - i), "a1", "append", failure(ip(1))));   // old brute force: alerted
+        }
+        for (int i = 2; i <= 10001; i++) {                                           // one over the cap
+            lines.add(line(++id, ago(3600), "a1", "ping_observed", ping(ip(i))));
+        }
+        for (int i = 0; i < 5; i++) {
+            lines.add(line(++id, ago(60 - i), "a1", "append", failure("203.0.113.50")));
+        }
+        write(lines);
+        ReportStore s = open(MARKER);
+
+        assertEquals("brute_force", find(s, "203.0.113.50").threat());
+        assertNotNull(find(s, ip(1)), "an IP that once alerted is never evicted");
+        assertNotNull(find(s, ip(10001)));
+        assertEquals(10000 - 1000 + 2, s.attackers().size());   // full, one batch evicted, two new
+    }
+
+    @Test
+    void tableFullOfAlertedIpsStillRefusesNewOnes() throws Exception {
         List<String> lines = new ArrayList<>();
         for (int i = 1; i <= 10001; i++) {
-            lines.add(line(i, ago(60), "a1", "tcp_connection_observed", conn(ip(i), 22)));
+            lines.add(line(i, ago(60), "a1", "append", decoyLogin(ip(i))));
         }
-        lines.add(line(10002, ago(30), "a1", "tcp_connection_observed", conn(ip(1), 22)));
         write(lines);
         ReportStore s = open(MARKER);
         assertEquals(10000, s.attackers().size());
         assertNull(find(s, ip(10001)));
-        assertEquals(2, find(s, ip(1)).connections());
+        assertEquals("bait", find(s, ip(1)).threat());
+    }
+
+    private static String ping(String ip) {
+        return ",\"event\":{\"type\":\"net.ping\",\"src\":{\"ip\":\"" + ip + "\"}}";
+    }
+
+    private static String decoyLogin(String ip) {
+        return ",\"event\":{\"type\":\"auth.invalid_user\",\"user\":{\"name\":\"backup_srv\"},"
+                + "\"src\":{\"ip\":\"" + ip + "\"}}";
     }
 
     private static String ip(int i) {
@@ -233,7 +257,7 @@ class ReportStoreScoringTest {
         }
         first.insert(live("a2", "tcp_connection_observed", conn("203.0.113.41", 445)));
         first.insert(live("a1", "append", ",\"event\":{\"type\":\"net.scan\",\"service\":null,\"src\":{\"ip\":\"203.0.113.42\"}}"));
-        first.insert(live("a1", "append", ",\"analysis\":{\"classification\":\"samba_audit\"},\"content\":\"smbd_audit: a|1.1.1.1|pc|S|open|ok|" + MARKER + "\",\"network_context\":{\"endpoints\":[{\"ip\":\"203.0.113.43\"}]}"));
+        first.insert(live("a1", "append", ",\"analysis\":{\"classification\":\"samba_audit\"},\"content\":\"smbd_audit: a|1.1.1.1|pc|S|open|ok|" + MARKER + "\"" + ev("samba.audit", "203.0.113.43", "a")));
 
         ReportStore again = open(MARKER);
         assertEquals(4, again.attackers().size());

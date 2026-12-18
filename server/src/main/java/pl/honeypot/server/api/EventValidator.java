@@ -6,7 +6,7 @@ import java.net.InetAddress;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-// Checks the "event" block of a schema_version 2 report. Unknown event.type values are allowed
+// Checks the "event" block every report carries. Unknown event.type values are allowed
 // (the agent may be newer than the server); only the shape and the enums are enforced.
 final class EventValidator {
 
@@ -24,7 +24,7 @@ final class EventValidator {
 
     static void validate(JsonNode event) {
         if (event == null || !event.isObject()) {
-            throw new BadRequestResponse("event block required for schema_version 2");
+            throw new BadRequestResponse("event block required");
         }
         requirePattern(event, "category");
         requirePattern(event, "type");

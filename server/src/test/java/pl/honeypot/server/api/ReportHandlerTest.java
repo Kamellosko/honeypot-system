@@ -54,8 +54,8 @@ class ReportHandlerTest {
     }
 
     @Test
-    void acceptsV1WithoutEvent() throws Exception {
-        assertEquals(201, post(1, null));
+    void rejectsOldSchemaV1() throws Exception {
+        assertEquals(400, post(1, event("system.observation_gap", "medium")));
     }
 
     @Test

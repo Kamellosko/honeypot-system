@@ -13,6 +13,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#define REJECTED_MAX 1000   /* parked '.rejected' reports kept for diagnosis */
+
 static size_t discard_response(char *data, size_t size, size_t count, void *context) {
   (void)data; (void)context;
   return size && count > SIZE_MAX / size ? 0 : size * count;
@@ -115,9 +117,13 @@ cleanup:
     if (rejected) {
       // Park it under a name the queue filter ignores and go on with the next
       // report; otherwise this one is retried first, forever, and blocks the rest.
+      // Past REJECTED_MAX parked files the report is deleted instead: the oldest ones show the cause, and a server
+      // that refuses everything must not fill the disk. (Counting them towards PENDING_MAX would stop the agent.)
       char parked[96];
-      if (snprintf(parked, sizeof(parked), "%s.rejected", ent->d_name) < (int)sizeof(parked) &&
-          !renameat(store->pending_fd, ent->d_name, store->pending_fd, parked)) {
+      int full = hp_store_rejected_count(store) >= REJECTED_MAX;
+      if (full ? !unlinkat(store->pending_fd, ent->d_name, 0)
+               : snprintf(parked, sizeof(parked), "%s.rejected", ent->d_name) < (int)sizeof(parked) &&
+                 !renameat(store->pending_fd, ent->d_name, store->pending_fd, parked)) {
         // stderr is closed outside --dev, so tell the operator through the pipeline: the gap shows up on the dashboard.
         if (!rejection_reported) {
           rejection_reported = 1;

@@ -20,7 +20,7 @@ Wspólna koperta:
 
 | Pole | Typ | Opis |
 |------|-----|------|
-| `schema_version` | int | `1` (stary agent) lub `2` (obecny); serwer przyjmuje oba |
+| `schema_version` | int | zawsze `2`; inna wartość to `400` |
 | `report_id` | string | 64 znaki hex (lowercase), unikalny; transmisja bywa ponawiana |
 | `agent_id` | string | `[A-Za-z0-9._-]`, 1–64 znaków |
 | `observed_at` | string | czas zdarzenia UTC, `YYYY-MM-DDTHH:MM:SSZ` |
@@ -56,8 +56,8 @@ Ciche sygnały rekonesansu: `net.nbns_query` (`low`) i `net.ping` (`info`), najw
 `auth.anonymous` (`medium`, `success`, `service: smb`). `detail` jest w nich `null`.
 **Hasła są zapisywane jawnie** (`credential.password`, a także w surowej treści logu); zabezpiecz magazyn tak jak raporty z treścią plików.
 
-Stare pola (`analysis.classification` itd.) zostają obok `event`. Serwer waliduje `event` w raportach v2 (zły blok → `400`)
-i liczy zdarzenia po `event.type` (`by_event_type` w `/api/stats`).
+Blok `event` jest obowiązkowy; serwer go waliduje (brak lub zły blok → `400`) i liczy zdarzenia po `event.type`
+(`by_event_type` w `/api/stats`). `analysis.classification` agent nadal wysyła; serwer pokazuje ją tylko w `last_classification` agenta.
 
 Pola zależne od typu: `metadata`, `content_changes`, `evidence[]`, `connection{}`,
 `previous_path`, `content` / `content_base64`, `network_context`. Przykłady: `examples/report-*.json`.
@@ -106,8 +106,9 @@ całego pliku. Filtr `agent_id` / `source` szuka więc tylko wśród tych 20 000
 GET /api/stats
 ```
 
-Pola: `total_events`, `total_agents`, `online_agents`, `by_source`, `by_classification`, `by_operation`.
-W `by_classification` i `by_operation` jest najwyżej 200 różnych kluczy, dalsze nowe wartości liczą się pod `other`.
+Pola: `total_events`, `total_agents`, `online_agents`, `by_source`, `by_operation`, `by_event_type`, `by_event_kind`
+(klucz `typ/serwis`, np. `auth.failure/ssh`), `unknown_event_types`. W licznikach jest najwyżej 200 różnych kluczy, dalsze nowe
+wartości liczą się pod `other`.
 
 ## 5. Wykryci atakujący (serwer → dashboard)
 
@@ -127,7 +128,7 @@ Szczegóły i progi: [`attacker-detection.md`](attacker-detection.md).
 
 ## 6. Wersja (GET /api/version)
 
-`{"server_version": "...", "schema_versions": [1, 2]}`: wersja serwera i wersje schematu, które przyjmuje.
+`{"server_version": "...", "schema_versions": [2]}`: wersja serwera i wersje schematu, które przyjmuje.
 
 ## Uwagi
 

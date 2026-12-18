@@ -37,13 +37,6 @@ class ReportStoreEventTest {
     }
 
     @Test
-    void v1FailureStillCountsAttackerFromNetworkContext() throws Exception {
-        store.insert(report(1, "authentication_failure", "{\"endpoints\":[{\"ip\":\"203.0.113.9\"}]}", null));
-        assertEquals("203.0.113.9", store.attackers().get(0).ip());
-        assertEquals(1, store.attackers().get(0).authFailures());
-    }
-
-    @Test
     void v2FailureUsesEventSourceIp() throws Exception {
         store.insert(report(2, "authentication_failure", null, authEvent("203.0.113.77")));
         assertEquals("203.0.113.77", store.attackers().get(0).ip());
